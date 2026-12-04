@@ -11,6 +11,7 @@
 #include <QDebug>
 #include <QDir>
 #include <QFileInfo>
+#include <QHash>
 #include <QRegularExpression>
 #include <QStandardPaths>
 #include <QJsonDocument>
@@ -852,6 +853,25 @@ int contentIndexVersion()
 int ocrTextIndexVersion()
 {
     return readIndexVersion(ocrTextIndexDirectory(), "index_status.json");
+}
+
+QSet<QString> fileTypeExtensions(const QString &fileType)
+{
+    // dir is decided by QFileInfo::isDir() at traversal time, not by a suffix table;
+    // other means "no category matched" and is computed as the complement.
+    static const QStringList kSuffixTableTypes { "app", "archive", "audio", "doc", "pic", "video" };
+    static QHash<QString, QSet<QString>> cachedTypeExts;
+
+    const QString cleanType = fileType.trimmed().toLower();
+    if (!kSuffixTableTypes.contains(cleanType)) {
+        return {};
+    }
+
+    auto it = cachedTypeExts.find(cleanType);
+    if (it == cachedTypeExts.end()) {
+        it = cachedTypeExts.insert(cleanType, loadSemanticExtensionsFromDConfig(cleanType + "_file_suffix"));
+    }
+    return *it;
 }
 
 }   //  namespace Global

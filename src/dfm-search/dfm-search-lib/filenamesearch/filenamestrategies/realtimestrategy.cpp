@@ -14,7 +14,98 @@
 #include <dfm-search/timerangefilter.h>
 #include <dfm-search/sizerangefilter.h>
 
+#include "utils/searchutility.h"
+
 DFM_SEARCH_BEGIN_NS
+
+namespace {
+
+// 时间戳是否落在 [start, end] 范围内，边界含排语义由 filter 决定。
+// 无效边界不参与检查（开放侧）。
+bool timeInRange(const QDateTime &fileTime, const QDateTime &start, const QDateTime &end,
+                 const TimeRangeFilter &filter)
+{
+    if (start.isValid()) {
+        if (filter.includeLower()) {
+            if (fileTime < start) {
+                return false;
+            }
+        } else if (fileTime <= start) {
+            return false;
+        }
+    }
+    if (end.isValid()) {
+        if (filter.includeUpper()) {
+            if (fileTime > end) {
+                return false;
+            }
+        } else if (fileTime >= end) {
+            return false;
+        }
+    }
+    return true;
+}
+
+// 把 fileTypes 分类展开成后缀集合并集，供遍历时现场判定文件归属。
+// 与 indexed 侧 kFileType 查询语义对齐：目录 → dir；
+// 后缀命中任一已知分类表（app/archive/audio/doc/pic/video）→ 该分类；
+// 非目录且不属于任何已知分类（含无后缀）→ other；未知分类字符串永不匹配
+// （对应 indexed 查空集）。
+struct FileTypeMatcher
+{
+    explicit FileTypeMatcher(const QStringList &fileTypes)
+    {
+        for (const QString &type : fileTypes) {
+            const QString cleanType = type.trimmed().toLower();
+            if (cleanType == QLatin1String("dir")) {
+                matchDirs = true;
+            } else if (cleanType == QLatin1String("other")) {
+                matchOther = true;
+            } else {
+                matchExtSets.append(Global::fileTypeExtensions(cleanType));
+            }
+        }
+
+        if (matchOther) {
+            // other 的补集基准是全部 6 个已知分类后缀的并集（与索引器写入
+            // kFileType="other" 的判定一致），单独使用即返回所有非已知分类文件
+            for (const QString &knownType : kKnownSuffixTypes) {
+                allKnownExts.unite(Global::fileTypeExtensions(knownType));
+            }
+        }
+    }
+
+    bool matches(const QFileInfo &info) const
+    {
+        if (info.isDir()) {
+            return matchDirs;
+        }
+
+        const QString suffix = info.suffix().toLower();
+        for (const auto &set : matchExtSets) {
+            if (set.contains(suffix)) {
+                return true;
+            }
+        }
+
+        // other：不属于任何已知分类（含无后缀文件）
+        if (matchOther) {
+            return !allKnownExts.contains(suffix);
+        }
+        return false;
+    }
+
+    static const QStringList kKnownSuffixTypes;
+
+    bool matchDirs { false };
+    bool matchOther { false };
+    QList<QSet<QString>> matchExtSets;
+    QSet<QString> allKnownExts;
+};
+
+const QStringList FileTypeMatcher::kKnownSuffixTypes { "app", "archive", "audio", "doc", "pic", "video" };
+
+}   // namespace
 
 FileNameRealTimeStrategy::FileNameRealTimeStrategy(const SearchOptions &options, QObject *parent)
     : FileNameBaseStrategy(options, parent)
@@ -28,7 +119,7 @@ void FileNameRealTimeStrategy::search(const SearchQuery &query)
     m_results.clear();
 
     // 从搜索选项获取参数
-    const QString searchPath = m_options.searchPath();
+    const QStringList searchPaths = m_options.searchPaths();
     const QStringList excludedPaths = m_options.searchExcludedPaths();
     const bool caseSensitive = m_options.caseSensitive();
     const bool includeHidden = m_options.includeHidden();
@@ -37,15 +128,29 @@ void FileNameRealTimeStrategy::search(const SearchQuery &query)
     // 获取文件类型过滤
     FileNameOptionsAPI optionsApi(const_cast<SearchOptions &>(m_options));
     const QStringList fileExts = optionsApi.fileExtensions();
+    const QStringList fileTypes = optionsApi.fileTypes();
     const bool detailedResults = m_options.detailedResultsEnabled();
     const bool resultFoundEnabled = m_options.resultFoundEnabled();
 
+    // fileTypes 分类判定器（对齐 indexed 侧 kFileType 查询）
+    const bool hasFileTypes = !fileTypes.isEmpty();
+    FileTypeMatcher fileTypeMatcher(fileTypes);
+
+    // fileExtensions 大小写归一化，对齐 indexed 侧 toLower() 语义
+    QStringList normalizedExts;
+    normalizedExts.reserve(fileExts.size());
+    for (const QString &ext : fileExts) {
+        normalizedExts.append(ext.trimmed().toLower());
+    }
+
     // 检查搜索路径
-    QFileInfo pathInfo(searchPath);
-    if (!pathInfo.exists() || !pathInfo.isDir()) {
-        emit errorOccurred(SearchError(SearchErrorCode::PathNotFound));
-        emit searchFinished(m_results);
-        return;
+    for (const QString &searchPath : searchPaths) {
+        QFileInfo pathInfo(searchPath);
+        if (!pathInfo.exists() || !pathInfo.isDir()) {
+            emit errorOccurred(SearchError(SearchErrorCode::PathNotFound));
+            emit searchFinished(m_results);
+            return;
+        }
     }
 
     // 性能计时
@@ -58,9 +163,11 @@ void FileNameRealTimeStrategy::search(const SearchQuery &query)
         dirFilters |= QDir::Hidden;
     }
 
-    // 使用非递归的方式进行遍历
+    // 使用非递归的方式进行遍历（多路径：每个搜索根各自入栈）
     QStack<QString> directoryStack;
-    directoryStack.push(searchPath);
+    for (const QString &searchPath : searchPaths) {
+        directoryStack.push(searchPath);
+    }
 
     int count = 0;
     QSet<QString> visitedDirs;   // 防止符号链接循环
@@ -116,9 +223,10 @@ void FileNameRealTimeStrategy::search(const SearchQuery &query)
             QString fileName = info.fileName();
             bool matches = false;
 
-            // 如果只有过滤条件（时间/大小）没有关键词，直接匹配
+            // 如果只有过滤条件（时间/大小/类型/后缀）没有关键词，直接匹配
             bool hasKeyword = !query.keyword().isEmpty() || query.type() == SearchQuery::Type::Boolean;
-            if (!hasKeyword && (m_options.hasTimeRangeFilter() || m_options.hasSizeRangeFilter())) {
+            if (!hasKeyword && (m_options.hasTimeRangeFilter() || m_options.hasSizeRangeFilter()
+                                || !normalizedExts.isEmpty() || hasFileTypes)) {
                 matches = true;
             }
             // 简单查询模式
@@ -136,11 +244,16 @@ void FileNameRealTimeStrategy::search(const SearchQuery &query)
             }
 
             // 如果文件 suffix 过滤器不为空，检查文件 suffix 是否匹配
-            if (matches && !fileExts.isEmpty()) {
+            if (matches && !normalizedExts.isEmpty()) {
                 const QString &suffix = info.suffix().toLower();
-                if (!fileExts.contains(suffix)) {
+                if (!normalizedExts.contains(suffix)) {
                     matches = false;
                 }
+            }
+
+            // 文件类型（分类）过滤，对齐 indexed 侧 kFileType 查询
+            if (matches && hasFileTypes) {
+                matches = fileTypeMatcher.matches(info);
             }
 
             // 时间范围过滤
@@ -148,27 +261,16 @@ void FileNameRealTimeStrategy::search(const SearchQuery &query)
                 TimeRangeFilter filter = m_options.timeRangeFilter();
                 auto [start, end] = filter.resolveTimeRange();
 
-                QDateTime fileTime = (filter.timeField() == TimeField::BirthTime)
-                        ? info.birthTime()
-                        : info.lastModified();
-
-                // 时间范围检查
-                bool timeMatch = true;
-                if (start.isValid()) {
-                    if (filter.includeLower()) {
-                        timeMatch = timeMatch && (fileTime >= start);
-                    } else {
-                        timeMatch = timeMatch && (fileTime > start);
-                    }
+                if (filter.timeField() == TimeField::Both) {
+                    // Both：birth 或 modify 任一命中即算匹配（对齐 indexed 侧 SHOULD 语义）
+                    matches = timeInRange(info.lastModified(), start, end, filter)
+                            || timeInRange(info.birthTime(), start, end, filter);
+                } else {
+                    QDateTime fileTime = (filter.timeField() == TimeField::BirthTime)
+                            ? info.birthTime()
+                            : info.lastModified();
+                    matches = timeInRange(fileTime, start, end, filter);
                 }
-                if (end.isValid()) {
-                    if (filter.includeUpper()) {
-                        timeMatch = timeMatch && (fileTime <= end);
-                    } else {
-                        timeMatch = timeMatch && (fileTime < end);
-                    }
-                }
-                matches = timeMatch;
             }
 
             // 文件大小范围过滤
