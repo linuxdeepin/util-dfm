@@ -50,6 +50,20 @@ std::optional<QString> fileNameIndexStatusFromJson(const QByteArray &jsonContent
  */
 bool fileNameIndexReadyForSearchFromJson(const QByteArray &jsonContent);
 
+/**
+ * @brief Get the file extensions belonging to a deepin-anything file type category
+ *
+ * Loads from dconfig `org.deepin.anything` keys `<type>_file_suffix`
+ * (app/archive/audio/doc/pic/video). The mapping mirrors what the filename
+ * indexer writes into the kFileType field, so realtime file-type filtering
+ * stays consistent with indexed file-type queries.
+ *
+ * @param fileType Category name (lowercase): app, archive, audio, doc, pic, video
+ * @return Set of lowercase extensions (without leading dot), empty if the
+ *         category has no suffix table or dconfig is unavailable
+ */
+QSet<QString> fileTypeExtensions(const QString &fileType);
+
 }   // namespace Global
 
 namespace SearchUtility {
