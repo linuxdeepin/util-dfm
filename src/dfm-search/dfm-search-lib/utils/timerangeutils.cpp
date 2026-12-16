@@ -84,6 +84,34 @@ Lucene::QueryPtr buildTimeRangeFilterQuery(
             filter.includeLower(), filter.includeUpper());
 }
 
+Lucene::QueryPtr buildTimeRangeFiltersQuery(
+        const QList<TimeRangeFilter> &filters,
+        const wchar_t *birthTimeField,
+        const wchar_t *modifyTimeField)
+{
+    QList<Lucene::QueryPtr> queries;
+    for (const TimeRangeFilter &filter : filters) {
+        Lucene::QueryPtr query = buildTimeRangeFilterQuery(
+                filter, birthTimeField, modifyTimeField);
+        if (query) {
+            queries.append(query);
+        }
+    }
+
+    if (queries.isEmpty()) {
+        return nullptr;
+    }
+    if (queries.size() == 1) {
+        return queries.first();
+    }
+
+    Lucene::BooleanQueryPtr combinedQuery = Lucene::newLucene<Lucene::BooleanQuery>();
+    for (const Lucene::QueryPtr &query : queries) {
+        combinedQuery->add(query, Lucene::BooleanClause::MUST);
+    }
+    return combinedQuery;
+}
+
 }   // namespace TimeRangeUtils
 
 DFM_SEARCH_END_NS

@@ -175,11 +175,10 @@ Lucene::QueryPtr ContentIndexedStrategy::buildLuceneQuery(const SearchQuery &que
             mainQuery = finalQuery;
         }
 
-        // Add time range filter query
+        // Add time range filter queries (combined with AND)
         if (m_options.hasTimeRangeFilter()) {
-            TimeRangeFilter filter = m_options.timeRangeFilter();
-            QueryPtr timeQuery = TimeRangeUtils::buildTimeRangeFilterQuery(
-                    filter,
+            QueryPtr timeQuery = TimeRangeUtils::buildTimeRangeFiltersQuery(
+                    m_options.timeRangeFilters(),
                     LuceneFieldNames::Content::kBirthTime,
                     LuceneFieldNames::Content::kModifyTime);
 

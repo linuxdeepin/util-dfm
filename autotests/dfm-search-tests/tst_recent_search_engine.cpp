@@ -90,6 +90,7 @@ private Q_SLOTS:
     void search_keywordFilter_matchesOnlyFilenameWithKeyword();
     void search_extensionFilter_matchesOnlyGivenExtensions();
     void search_timeRangeFilter_keepsOnlyItemsInRange();
+    void search_multipleTimeFilters_requireAll();
     void search_combinedFilter_matchesIntersection();
     void search_dbusFailure_doesNotCrashReturnsEmpty();
     void search_detailedResults_containsExtendedAttributes();
@@ -223,6 +224,42 @@ void tst_RecentSearchEngine::search_timeRangeFilter_keepsOnlyItemsInRange()
     // 找出昨天的条目：meeting-notes.txt, project-plan.docx, notes.txt
     QCOMPARE(results.size(), 3);
     QStringList paths = resultPaths(results);
+    QVERIFY(paths.contains("/tmp/test/meeting-notes.txt"));
+    QVERIFY(paths.contains("/tmp/test/project-plan.docx"));
+    QVERIFY(paths.contains("/tmp/test/notes.txt"));
+}
+
+void tst_RecentSearchEngine::search_multipleTimeFilters_requireAll()
+{
+    const QDateTime now = QDateTime::currentDateTime();
+
+    SearchOptions opts;
+    TimeRangeFilter firstFilter;
+    firstFilter.setTimeField(TimeField::ModifyTime)
+            .setRange(now.addDays(-10), now.addSecs(-2 * 3600));
+    TimeRangeFilter secondFilter;
+    secondFilter.setTimeField(TimeField::ModifyTime)
+            .setRange(now.addDays(-5), now);
+    opts.setTimeRangeFilters({ firstFilter, secondFilter });
+
+    TestableRecentStrategy strategy(opts);
+    const auto testItems = createTestItems();
+
+    stub_ext::StubExt stub;
+    stub.set_lamda(strategy.fetchAddr(), [testItems]() -> QList<RecentItem> {
+        return testItems;
+    });
+
+    QSignalSpy finishedSpy(&strategy, &BaseSearchStrategy::searchFinished);
+    SearchQuery query = SearchFactory::createQuery("");
+    strategy.search(query);
+
+    QCOMPARE(finishedSpy.count(), 1);
+    SearchResultList results = finishedSpy.takeFirst().at(0).value<SearchResultList>();
+
+    // 两个区间交集为 [now-5d, now-2h]，仅昨天的 3 个条目满足
+    QCOMPARE(results.size(), 3);
+    const QStringList paths = resultPaths(results);
     QVERIFY(paths.contains("/tmp/test/meeting-notes.txt"));
     QVERIFY(paths.contains("/tmp/test/project-plan.docx"));
     QVERIFY(paths.contains("/tmp/test/notes.txt"));
