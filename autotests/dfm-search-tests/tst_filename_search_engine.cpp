@@ -876,11 +876,14 @@ void tst_FileNameSearchEngine::realtime_hiddenAndExcludedPath_filtersWork()
     const QString rootDir = tempDir.path() + "/docs";
     const QString includedDir = rootDir + "/included";
     const QString excludedDir = rootDir + "/excluded";
+    const QString siblingDir = rootDir + "/excluded-sibling";
     QVERIFY(QDir().mkpath(includedDir));
     QVERIFY(QDir().mkpath(excludedDir));
+    QVERIFY(QDir().mkpath(siblingDir));
     QVERIFY(createFileWithSize(includedDir + "/visible-plan.txt", 8));
     QVERIFY(createFileWithSize(rootDir + "/.hidden-plan.txt", 8));
     QVERIFY(createFileWithSize(excludedDir + "/visible-plan.txt", 8));
+    QVERIFY(createFileWithSize(siblingDir + "/visible-plan.txt", 8));
 
     std::unique_ptr<SearchEngine> engine(SearchEngine::create(SearchType::FileName));
 
@@ -890,7 +893,10 @@ void tst_FileNameSearchEngine::realtime_hiddenAndExcludedPath_filtersWork()
 
     const SearchResultExpected defaultExpected = engine->searchSync(SearchQuery::createSimpleQuery("plan"));
     QVERIFY(defaultExpected.hasValue());
-    QCOMPARE(resultPaths(defaultExpected), QStringList { includedDir + "/visible-plan.txt" });
+    const QStringList defaultPaths = resultPaths(defaultExpected);
+    QCOMPARE(defaultPaths.size(), 2);
+    QVERIFY(defaultPaths.contains(includedDir + "/visible-plan.txt"));
+    QVERIFY(defaultPaths.contains(siblingDir + "/visible-plan.txt"));
 
     SearchOptions includeHiddenOptions = createRealtimeOptions(rootDir);
     includeHiddenOptions.setIncludeHidden(true);
@@ -900,8 +906,9 @@ void tst_FileNameSearchEngine::realtime_hiddenAndExcludedPath_filtersWork()
     const SearchResultExpected includeHiddenExpected = engine->searchSync(SearchQuery::createSimpleQuery("plan"));
     QVERIFY(includeHiddenExpected.hasValue());
     const QStringList paths = resultPaths(includeHiddenExpected);
-    QCOMPARE(paths.size(), 2);
+    QCOMPARE(paths.size(), 3);
     QVERIFY(paths.contains(includedDir + "/visible-plan.txt"));
+    QVERIFY(paths.contains(siblingDir + "/visible-plan.txt"));
     QVERIFY(paths.contains(rootDir + "/.hidden-plan.txt"));
 }
 
