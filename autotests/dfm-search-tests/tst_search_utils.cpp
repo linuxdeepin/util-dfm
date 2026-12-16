@@ -32,6 +32,7 @@ private Q_SLOTS:
     void testPinyinAcronym();
     void testAnythingStatus();
     void testFileNameIndexStatusMapping();
+    void testHiddenPathDetection();
     void testFileNameBlacklistMatcher();
     void testNGramSearchQuery();
 
@@ -354,6 +355,17 @@ void tst_SearchUtils::doFileNameBlacklistMatchTest(const QString &caseName,
 {
     const bool actual = Global::BlacklistMatcher::isPathBlacklisted(inputPath, blacklistEntries);
     QCOMPARE(actual, expected);
+}
+
+void tst_SearchUtils::testHiddenPathDetection()
+{
+    QVERIFY(Global::isHiddenPathOrInHiddenDir("/home/user/.z"));
+    QVERIFY(Global::isHiddenPathOrInHiddenDir("/home/user/.a"));
+    QVERIFY(Global::isHiddenPathOrInHiddenDir("/home/user/.zshrc"));
+    QVERIFY(Global::isHiddenPathOrInHiddenDir("/home/user/.config/file.txt"));
+    QVERIFY(!Global::isHiddenPathOrInHiddenDir("/home/user/file.txt"));
+    QVERIFY(!Global::isHiddenPathOrInHiddenDir("/home/user/.."));
+    QVERIFY(!Global::isHiddenPathOrInHiddenDir("/home/user/."));
 }
 
 void tst_SearchUtils::testFileNameBlacklistMatcher()

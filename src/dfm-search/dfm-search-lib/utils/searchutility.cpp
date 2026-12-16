@@ -493,10 +493,10 @@ bool isHiddenPathOrInHiddenDir(const QString &absolutePath)
 
             // 如果目录/文件名以.开头且不是"."或".."
             if (nameStart < i && absolutePath[nameStart] == '.') {
-                // 排除 "." 和 ".." 这两个特殊目录
-                if (!(i - nameStart == 1 || (i - nameStart == 2 && absolutePath[nameStart + 1] == '.'))) {
+                // 排除 ".." 特殊目录（"." 已由 nameStart < i 排除）；
+                // 不能用 i - nameStart == 1 判断，否则 ".z" 这类两字符隐藏文件会被误判为 ".."
+                if (!(i - nameStart == 1 && absolutePath[nameStart + 1] == '.'))
                     return true;
-                }
             }
 
             // 更新下一段的起始位置
