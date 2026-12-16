@@ -685,11 +685,10 @@ Lucene::QueryPtr FileNameIndexedStrategy::buildLuceneQuery(const IndexQuery &que
         hasValidQuery = true;
     }
 
-    // Add time range filter query
+    // Add time range filter queries (combined with AND)
     if (m_options.hasTimeRangeFilter()) {
-        TimeRangeFilter filter = m_options.timeRangeFilter();
-        QueryPtr timeQuery = TimeRangeUtils::buildTimeRangeFilterQuery(
-                filter,
+        QueryPtr timeQuery = TimeRangeUtils::buildTimeRangeFiltersQuery(
+                m_options.timeRangeFilters(),
                 LuceneFieldNames::FileName::kBirthTime,
                 LuceneFieldNames::FileName::kModifyTime);
 

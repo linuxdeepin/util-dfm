@@ -117,19 +117,26 @@ QList<RecentItem> RecentSearchStrategy::filterByExtensions(const QList<RecentIte
 
 QList<RecentItem> RecentSearchStrategy::filterByTimeRange(const QList<RecentItem> &items) const
 {
-    const TimeRangeFilter filter = m_options.timeRangeFilter();
-    auto [start, end] = filter.resolveTimeRange();
+    const QList<TimeRangeFilter> filters = m_options.timeRangeFilters();
 
     QList<RecentItem> out;
     for (const RecentItem &item : items) {
         const QDateTime fileTime = QDateTime::fromSecsSinceEpoch(item.modified);
 
+        // 多个时间条件取 AND
         bool match = true;
-        if (start.isValid()) {
-            match = filter.includeLower() ? (fileTime >= start) : (fileTime > start);
-        }
-        if (match && end.isValid()) {
-            match = filter.includeUpper() ? (fileTime <= end) : (fileTime < end);
+        for (const TimeRangeFilter &filter : filters) {
+            auto [start, end] = filter.resolveTimeRange();
+
+            if (start.isValid()) {
+                match = filter.includeLower() ? (fileTime >= start) : (fileTime > start);
+            }
+            if (match && end.isValid()) {
+                match = filter.includeUpper() ? (fileTime <= end) : (fileTime < end);
+            }
+            if (!match) {
+                break;
+            }
         }
         if (match) {
             out.append(item);

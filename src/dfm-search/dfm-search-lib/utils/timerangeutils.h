@@ -5,6 +5,7 @@
 #define TIMERANGEUTILS_H
 
 #include <QDateTime>
+#include <QList>
 
 #include <lucene++/LuceneHeaders.h>
 
@@ -58,6 +59,23 @@ Lucene::QueryPtr buildNumericRangeQuery(
  */
 Lucene::QueryPtr buildTimeRangeFilterQuery(
         const TimeRangeFilter &filter,
+        const wchar_t *birthTimeField,
+        const wchar_t *modifyTimeField);
+
+/**
+ * @brief Build a Lucene query for multiple time range filters combined with AND
+ *
+ * Each valid filter is converted with buildTimeRangeFilterQuery(). The resulting
+ * subqueries are combined with BooleanClause::MUST, so a document must satisfy
+ * every filter. Invalid filters are ignored.
+ *
+ * @param filters The time range filters to combine
+ * @param birthTimeField The Lucene field name for birth time
+ * @param modifyTimeField The Lucene field name for modification time
+ * @return A Lucene query (single query or BooleanQuery), or nullptr if no valid filter exists
+ */
+Lucene::QueryPtr buildTimeRangeFiltersQuery(
+        const QList<TimeRangeFilter> &filters,
         const wchar_t *birthTimeField,
         const wchar_t *modifyTimeField);
 

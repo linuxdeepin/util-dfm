@@ -4,6 +4,7 @@
 #ifndef SEARCHOPTIONSDATA_H
 #define SEARCHOPTIONSDATA_H
 
+#include <QList>
 #include <QVariantHash>
 #include <QStringList>
 
@@ -41,7 +42,7 @@ public:
     bool detailedResultsEnabled;   ///< Whether to include detailed information in search results
     int syncSearchTimeoutSecs { 60 };
     int batchTimeMs { 1000 };   ///< Batch processing time interval in milliseconds
-    TimeRangeFilter timeRangeFilter;   ///< Time range filter for search
+    QList<TimeRangeFilter> timeRangeFilters;   ///< Time range filters for search (combined with AND)
     SizeRangeFilter sizeRangeFilter;   ///< File size range filter for search
 };
 

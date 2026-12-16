@@ -213,22 +213,60 @@ int SearchOptions::batchTime() const
 
 void SearchOptions::setTimeRangeFilter(const TimeRangeFilter &filter)
 {
-    d->timeRangeFilter = filter;
+    d->timeRangeFilters.clear();
+    if (filter.isValid()) {
+        d->timeRangeFilters.append(filter);
+    }
 }
 
 TimeRangeFilter SearchOptions::timeRangeFilter() const
 {
-    return d->timeRangeFilter;
+    if (!d->timeRangeFilters.isEmpty()) {
+        return d->timeRangeFilters.first();
+    }
+    return TimeRangeFilter();
+}
+
+void SearchOptions::setTimeRangeFilters(const QList<TimeRangeFilter> &filters)
+{
+    d->timeRangeFilters.clear();
+    for (const TimeRangeFilter &filter : filters) {
+        if (filter.isValid()) {
+            d->timeRangeFilters.append(filter);
+        }
+    }
+}
+
+void SearchOptions::addTimeRangeFilter(const TimeRangeFilter &filter)
+{
+    if (filter.isValid()) {
+        d->timeRangeFilters.append(filter);
+    }
+}
+
+QList<TimeRangeFilter> SearchOptions::timeRangeFilters() const
+{
+    return d->timeRangeFilters;
 }
 
 bool SearchOptions::hasTimeRangeFilter() const
 {
-    return d->timeRangeFilter.isValid();
+    return !d->timeRangeFilters.isEmpty();
+}
+
+bool SearchOptions::hasTimeRangeFilters() const
+{
+    return !d->timeRangeFilters.isEmpty();
 }
 
 void SearchOptions::clearTimeRangeFilter()
 {
-    d->timeRangeFilter.clear();
+    d->timeRangeFilters.clear();
+}
+
+void SearchOptions::clearTimeRangeFilters()
+{
+    d->timeRangeFilters.clear();
 }
 
 void SearchOptions::setSizeRangeFilter(const SizeRangeFilter &filter)

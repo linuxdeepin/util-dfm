@@ -256,20 +256,28 @@ void FileNameRealTimeStrategy::search(const SearchQuery &query)
                 matches = fileTypeMatcher.matches(info);
             }
 
-            // 时间范围过滤
+            // 时间范围过滤：多个条件取 AND，单个条件内 TimeField::Both 仍是 OR
             if (matches && m_options.hasTimeRangeFilter()) {
-                TimeRangeFilter filter = m_options.timeRangeFilter();
-                auto [start, end] = filter.resolveTimeRange();
+                const QList<TimeRangeFilter> filters = m_options.timeRangeFilters();
+                for (const TimeRangeFilter &filter : filters) {
+                    auto [start, end] = filter.resolveTimeRange();
+                    bool filterMatches = false;
 
-                if (filter.timeField() == TimeField::Both) {
-                    // Both：birth 或 modify 任一命中即算匹配（对齐 indexed 侧 SHOULD 语义）
-                    matches = timeInRange(info.lastModified(), start, end, filter)
-                            || timeInRange(info.birthTime(), start, end, filter);
-                } else {
-                    QDateTime fileTime = (filter.timeField() == TimeField::BirthTime)
-                            ? info.birthTime()
-                            : info.lastModified();
-                    matches = timeInRange(fileTime, start, end, filter);
+                    if (filter.timeField() == TimeField::Both) {
+                        // Both：birth 或 modify 任一命中即算匹配（对齐 indexed 侧 SHOULD 语义）
+                        filterMatches = timeInRange(info.lastModified(), start, end, filter)
+                                || timeInRange(info.birthTime(), start, end, filter);
+                    } else {
+                        QDateTime fileTime = (filter.timeField() == TimeField::BirthTime)
+                                ? info.birthTime()
+                                : info.lastModified();
+                        filterMatches = timeInRange(fileTime, start, end, filter);
+                    }
+
+                    if (!filterMatches) {
+                        matches = false;
+                        break;
+                    }
                 }
             }
 

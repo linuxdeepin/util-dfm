@@ -4,6 +4,7 @@
 #ifndef SEARCHOPTIONS_H
 #define SEARCHOPTIONS_H
 
+#include <QList>
 #include <QString>
 #include <QStringList>
 #include <QVariant>
@@ -264,33 +265,94 @@ public:
      * creation time or modification time. Both preset ranges (like "Today",
      * "Last 7 days") and custom datetime ranges are supported.
      *
+     * This replaces any previously configured time range filters with the
+     * single given filter. To combine multiple time conditions (for example,
+     * creation time AND modification time), use setTimeRangeFilters() or
+     * addTimeRangeFilter().
+     *
      * @param filter The TimeRangeFilter to apply
-     * @sa timeRangeFilter(), hasTimeRangeFilter(), clearTimeRangeFilter()
+     * @sa timeRangeFilter(), hasTimeRangeFilter(), clearTimeRangeFilter(),
+     *     setTimeRangeFilters(), addTimeRangeFilter()
      */
     void setTimeRangeFilter(const TimeRangeFilter &filter);
 
     /**
      * @brief Returns the current time range filter.
      *
+     * If multiple filters are configured, returns the first one. Prefer
+     * timeRangeFilters() when multiple conditions may be present.
+     *
      * @return The current TimeRangeFilter
-     * @sa setTimeRangeFilter()
+     * @sa setTimeRangeFilter(), timeRangeFilters()
      */
     TimeRangeFilter timeRangeFilter() const;
+
+    /**
+     * @brief Sets multiple time range filters for search operations.
+     *
+     * All valid filters are combined with logical AND: a file must satisfy
+     * every filter to match. Within a single filter, TimeField::Both keeps
+     * its existing union (OR) semantics between creation and modification
+     * time. Invalid filters are ignored.
+     *
+     * @param filters The TimeRangeFilters to apply
+     * @sa timeRangeFilters(), addTimeRangeFilter(), clearTimeRangeFilters()
+     */
+    void setTimeRangeFilters(const QList<TimeRangeFilter> &filters);
+
+    /**
+     * @brief Appends a time range filter to the current filter list.
+     *
+     * The added filter is combined with existing filters using logical AND.
+     * Invalid filters are ignored.
+     *
+     * @param filter The TimeRangeFilter to append
+     * @sa setTimeRangeFilters(), timeRangeFilters()
+     */
+    void addTimeRangeFilter(const TimeRangeFilter &filter);
+
+    /**
+     * @brief Returns all configured time range filters.
+     *
+     * @return The list of valid TimeRangeFilter objects
+     * @sa setTimeRangeFilters(), addTimeRangeFilter()
+     */
+    QList<TimeRangeFilter> timeRangeFilters() const;
 
     /**
      * @brief Checks if a time range filter is set.
      *
      * @return true if a valid time range filter is set, false otherwise
-     * @sa setTimeRangeFilter(), clearTimeRangeFilter()
+     * @sa setTimeRangeFilter(), clearTimeRangeFilter(), hasTimeRangeFilters()
      */
     bool hasTimeRangeFilter() const;
 
     /**
+     * @brief Checks if multiple time range filters are configured.
+     *
+     * @return true if at least one valid time range filter is set
+     * @sa hasTimeRangeFilter(), timeRangeFilters()
+     */
+    bool hasTimeRangeFilters() const;
+
+    /**
      * @brief Clears the time range filter.
      *
-     * @sa setTimeRangeFilter(), hasTimeRangeFilter()
+     * This clears all configured time range filters.
+     *
+     * @sa setTimeRangeFilter(), hasTimeRangeFilter(), clearTimeRangeFilters()
      */
     void clearTimeRangeFilter();
+
+    /**
+     * @brief Clears all configured time range filters.
+     *
+     * Equivalent to clearTimeRangeFilter(); provided for API symmetry with
+     * setTimeRangeFilters().
+     *
+     * @sa clearTimeRangeFilter(), setTimeRangeFilters()
+     */
+    void clearTimeRangeFilters();
 
     /**
      * @brief Sets the file size range filter for search operations.
