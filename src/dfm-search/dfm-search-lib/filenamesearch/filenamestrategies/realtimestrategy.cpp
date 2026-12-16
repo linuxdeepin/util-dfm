@@ -20,6 +20,27 @@ DFM_SEARCH_BEGIN_NS
 
 namespace {
 
+// 路径边界感知的排除判断：排除 /a/b 时只跳过 /a/b 及其子项，
+// 不能误伤 /a/b2 这类同前缀目录。
+bool isPathExcluded(const QString &path, const QStringList &excludedPaths)
+{
+    for (const QString &excludedPath : excludedPaths) {
+        if (excludedPath.isEmpty())
+            continue;
+
+        QString normalized = excludedPath;
+        if (normalized.endsWith(QLatin1Char('/')) && normalized.size() > 1)
+            normalized.chop(1);
+
+        if (normalized == QLatin1String("/"))
+            return path.startsWith(QLatin1Char('/'));
+
+        if (path == normalized || path.startsWith(normalized + QLatin1Char('/')))
+            return true;
+    }
+    return false;
+}
+
 // 时间戳是否落在 [start, end] 范围内，边界含排语义由 filter 决定。
 // 无效边界不参与检查（开放侧）。
 bool timeInRange(const QDateTime &fileTime, const QDateTime &start, const QDateTime &end,
@@ -184,10 +205,7 @@ void FileNameRealTimeStrategy::search(const SearchQuery &query)
         visitedDirs.insert(canonicalPath);
 
         // 检查是否在排除路径中
-        if (std::any_of(excludedPaths.cbegin(), excludedPaths.cend(),
-                        [&currentDir](const QString &excludedPath) {
-                            return currentDir.startsWith(excludedPath);
-                        })) {
+        if (isPathExcluded(currentDir, excludedPaths)) {
             continue;
         }
 
