@@ -129,6 +129,7 @@ private Q_SLOTS:
     void textOutput_contentAndSemanticCharCountContract();
     void jsonOutput_filenamePinyinContract();
     void textOutput_filenamePinyinContract();
+    void jsonOutput_timeRangeFilterFieldContract();
 };
 
 void tst_SearchOutput::previewOutputHelpers_includeCharCount()
@@ -362,6 +363,31 @@ void tst_SearchOutput::textOutput_filenamePinyinContract()
     });
     QVERIFY(text.contains("Pinyin: baogao"));
     QVERIFY(text.contains("Pinyin acronym: bg"));
+}
+
+void tst_SearchOutput::jsonOutput_timeRangeFilterFieldContract()
+{
+    auto fieldForTimeField = [](TimeField field) {
+        TimeRangeFilter filter;
+        filter.setTimeField(field).setToday();
+        SearchOptions options;
+        options.setTimeRangeFilter(filter);
+
+        dfmsearch::JsonOutput output(false);
+        output.setSearchOptions(options);
+        output.setSearchContext("doc", "/tmp", SearchType::FileName, SearchMethod::Indexed);
+        const QString jsonText = captureStdout([&]() {
+            output.outputSearchStarted();
+            output.outputSearchFinished({});
+        });
+        const QJsonObject root = QJsonDocument::fromJson(jsonText.toUtf8()).object();
+        const QJsonObject search = root.value("search").toObject();
+        return search.value("timeRangeFilter").toObject().value("field").toString();
+    };
+
+    QCOMPARE(fieldForTimeField(TimeField::BirthTime), QString("birth"));
+    QCOMPARE(fieldForTimeField(TimeField::ModifyTime), QString("modify"));
+    QCOMPARE(fieldForTimeField(TimeField::Both), QString("both"));
 }
 
 QObject *create_tst_SearchOutput()
