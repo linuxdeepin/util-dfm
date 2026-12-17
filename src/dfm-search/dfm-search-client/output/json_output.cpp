@@ -37,7 +37,18 @@ int snippetOffset(const SearchResult &result)
 QJsonObject timeRangeFilterToJson(const DFMSEARCH::TimeRangeFilter &timeFilter)
 {
     QJsonObject timeFilterInfo;
-    timeFilterInfo["field"] = (timeFilter.timeField() == DFMSEARCH::TimeField::BirthTime) ? "birth" : "modify";
+    switch (timeFilter.timeField()) {
+    case DFMSEARCH::TimeField::BirthTime:
+        timeFilterInfo["field"] = "birth";
+        break;
+    case DFMSEARCH::TimeField::Both:
+        timeFilterInfo["field"] = "both";
+        break;
+    case DFMSEARCH::TimeField::ModifyTime:
+    case DFMSEARCH::TimeField::Unspecified:
+        timeFilterInfo["field"] = "modify";
+        break;
+    }
     auto [start, end] = timeFilter.resolveTimeRange();
     timeFilterInfo["startTime"] = start.toString(Qt::ISODate);
     timeFilterInfo["endTime"] = end.toString(Qt::ISODate);

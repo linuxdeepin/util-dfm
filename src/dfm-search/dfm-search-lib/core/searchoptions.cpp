@@ -256,7 +256,7 @@ bool SearchOptions::hasTimeRangeFilter() const
 
 bool SearchOptions::hasTimeRangeFilters() const
 {
-    return !d->timeRangeFilters.isEmpty();
+    return hasTimeRangeFilter();
 }
 
 void SearchOptions::clearTimeRangeFilter()
@@ -266,7 +266,7 @@ void SearchOptions::clearTimeRangeFilter()
 
 void SearchOptions::clearTimeRangeFilters()
 {
-    d->timeRangeFilters.clear();
+    clearTimeRangeFilter();
 }
 
 void SearchOptions::setSizeRangeFilter(const SizeRangeFilter &filter)

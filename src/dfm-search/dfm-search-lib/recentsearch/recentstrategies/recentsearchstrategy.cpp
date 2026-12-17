@@ -119,6 +119,8 @@ QList<RecentItem> RecentSearchStrategy::filterByTimeRange(const QList<RecentItem
 {
     const QList<TimeRangeFilter> filters = m_options.timeRangeFilters();
 
+    // RecentItem 只有最近访问时间（modified），没有创建时间；
+    // 因此所有时间条件统一基于该时间戳，filter.timeField() 在此被忽略。
     QList<RecentItem> out;
     for (const RecentItem &item : items) {
         const QDateTime fileTime = QDateTime::fromSecsSinceEpoch(item.modified);

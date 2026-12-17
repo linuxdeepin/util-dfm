@@ -328,7 +328,10 @@ public:
     bool hasTimeRangeFilter() const;
 
     /**
-     * @brief Checks if multiple time range filters are configured.
+     * @brief Checks if a time range filter is set.
+     *
+     * Equivalent to hasTimeRangeFilter(); provided for API symmetry with
+     * timeRangeFilters().
      *
      * @return true if at least one valid time range filter is set
      * @sa hasTimeRangeFilter(), timeRangeFilters()
