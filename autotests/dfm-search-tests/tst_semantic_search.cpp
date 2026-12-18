@@ -1792,6 +1792,7 @@ private Q_SLOTS:
     void contentOnlyTarget();
     void hiddenOnlyNoKeyword();
     void noKeywordWithFileExtensions();
+    void timeFieldMapping();
 
 private:
     ParsedIntent makeIntent(const QStringList &keywords, SearchTarget target) const;
@@ -1890,6 +1891,39 @@ void tst_SemanticQueryBuilderTarget::noKeywordWithFileExtensions()
 
     QVERIFY(plan.fileNameQuery.keyword().isEmpty());
     QCOMPARE(plan.fileNameQuery.type(), SearchQuery::Type::Simple);
+}
+
+void tst_SemanticQueryBuilderTarget::timeFieldMapping()
+{
+    SemanticQueryBuilder builder;
+
+    ParsedIntent intent = makeIntent({ "测试" }, SearchTarget::FileNameOnly);
+    intent.timeConstraint().setKind(TimeConstraintKind::Preset);
+    intent.timeConstraint().setPreset(TimePreset::Today);
+    // 未显式指定时间字段：语义默认沿用创建/修改两字段并集，不包含访问时间
+    QCOMPARE(intent.timeConstraint().timeField(), TimeField::Unspecified);
+
+    SemanticSearchPlan plan = builder.build(intent);
+    QCOMPARE(plan.timeField, TimeField::BirthOrModify);
+    QCOMPARE(plan.fileNameOptions.timeRangeFilter().timeField(), TimeField::BirthOrModify);
+
+    ParsedIntent accessIntent = makeIntent({ "测试" }, SearchTarget::FileNameOnly);
+    accessIntent.timeConstraint().setKind(TimeConstraintKind::Preset);
+    accessIntent.timeConstraint().setPreset(TimePreset::Today);
+    accessIntent.timeConstraint().setTimeField(TimeField::AccessTime);
+
+    SemanticSearchPlan accessPlan = builder.build(accessIntent);
+    QCOMPARE(accessPlan.timeField, TimeField::AccessTime);
+    QCOMPARE(accessPlan.fileNameOptions.timeRangeFilter().timeField(), TimeField::AccessTime);
+
+    ParsedIntent bothIntent = makeIntent({ "测试" }, SearchTarget::FileNameOnly);
+    bothIntent.timeConstraint().setKind(TimeConstraintKind::Preset);
+    bothIntent.timeConstraint().setPreset(TimePreset::Today);
+    bothIntent.timeConstraint().setTimeField(TimeField::Both);
+
+    SemanticSearchPlan bothPlan = builder.build(bothIntent);
+    QCOMPARE(bothPlan.timeField, TimeField::Both);
+    QCOMPARE(bothPlan.fileNameOptions.timeRangeFilter().timeField(), TimeField::Both);
 }
 
 // ===== Factory functions =====

@@ -233,10 +233,12 @@ Q_ENUM_NS(SearchMethod)
 
 // Enumeration for time field type
 enum class TimeField {
-    Unspecified,   // No specific time field (search both BirthTime and ModifyTime)
-    BirthTime,     // File creation time
-    ModifyTime,    // File modification time
-    Both           // Search both BirthTime and ModifyTime (union of results)
+    Unspecified,    // No specific time field (direct filter falls back to ModifyTime; semantic default uses BirthOrModify)
+    BirthTime,      // File creation time
+    ModifyTime,     // File modification time
+    Both,           // Search BirthTime, ModifyTime, and AccessTime (union of results)
+    AccessTime,     // File last access time (stat st_atim)
+    BirthOrModify   // Search BirthTime or ModifyTime (legacy two-field union)
 };
 Q_ENUM_NS(TimeField)
 

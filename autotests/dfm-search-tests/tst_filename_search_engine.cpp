@@ -19,6 +19,8 @@
 #include <dfm-search/sizerangefilter.h>
 #include <dfm-search-lib/utils/searchutility.h>
 
+#include "test_file_utils.h"
+
 #include <lucene++/Document.h>
 #include <lucene++/FSDirectory.h>
 #include <lucene++/Field.h>
@@ -29,6 +31,7 @@
 
 using namespace DFMSEARCH;
 using namespace Lucene;
+using namespace dfmsearchtest;
 
 namespace {
 
@@ -143,21 +146,6 @@ SearchOptions createRealtimeOptions(const QString &searchPath)
     return options;
 }
 
-bool createFileWithSize(const QString &path, qint64 size)
-{
-    QFile file(path);
-    if (!file.open(QIODevice::WriteOnly)) {
-        return false;
-    }
-
-    if (size > 0) {
-        file.write(QByteArray(static_cast<int>(size), 'a'));
-    }
-
-    file.close();
-    return true;
-}
-
 QStringList resultPaths(const SearchResultExpected &expected)
 {
     QStringList paths;
@@ -188,12 +176,16 @@ private Q_SLOTS:
     void search_wildcard_matchesByPattern();
     void search_fileTypeFilterOnly_returnsAllMatchingTypes();
     void search_extensionFilterOnly_returnsAllMatchingSuffixes();
+    void search_sizeFilterOnly_returnsMatchingFiles();
     void search_keywordAndTypeFilter_requiresBoth();
     void search_keywordAndExtensionFilter_requiresBoth();
     void search_hiddenFiles_excludedByDefault_andIncludedWhenEnabled();
     void search_excludedPath_filtersSubtreeAtQueryLayer();
     void search_sizeAndTimeFilters_applyOnIndexedFields();
     void search_multipleTimeFilters_requireBoth();
+    void search_indexed_accessTimeFilter_postFiltersCandidates();
+    void search_indexed_bothIncludesAccessTime_butBirthOrModifyDoesNot();
+    void search_indexed_accessTimeFilter_appliesMaxResultsAfterFiltering();
     void search_pinyinAndAcronym_queriesMatchIndexedFields();
     void search_detailedResults_populatesExtendedAttributes();
     void search_emptyKeywordWithoutFilters_returnsValidationError();
@@ -207,7 +199,8 @@ private Q_SLOTS:
     void realtime_fileTypeOther_matchesOnlyUnknownCategories();
     void realtime_fileTypeOther_combinedWithConcreteType();
     void realtime_multiSearchPaths_areAllTraversed();
-    void realtime_timeFilterBothField_matchesBirthOrModifyTime();
+    void realtime_timeFilterBirthOrModify_matchesBirthOrModifyTime();
+    void realtime_accessTimeFilter_andBothIncludeAccessTime();
     void realtime_multipleTimeFilters_requireBoth();
     void realtime_hiddenAndExcludedPath_filtersWork();
     void realtime_sizeAndTimeFilters_applyWithoutIndex();
@@ -453,6 +446,38 @@ void tst_FileNameSearchEngine::search_extensionFilterOnly_returnsAllMatchingSuff
     QVERIFY(paths.contains(rootDir + "/two.TXT"));
 }
 
+void tst_FileNameSearchEngine::search_sizeFilterOnly_returnsMatchingFiles()
+{
+    QTemporaryDir tempDir;
+    QVERIFY(tempDir.isValid());
+
+    const QString rootDir = tempDir.path() + "/docs";
+    const QString indexDir = tempDir.path() + "/filename-index";
+    QVERIFY(QDir().mkpath(rootDir));
+
+    createFileNameIndex(indexDir, {
+                                      { rootDir + "/large.txt", "large.txt", "doc", "txt", "", "", "N", 1710000000, 1700000000, 4096, "4 KB" },
+                                      { rootDir + "/small.txt", "small.txt", "doc", "txt", "", "", "N", 1710000000, 1700000000, 128, "128 B" },
+                              });
+
+    stub_ext::StubExt stub;
+    stub.set_lamda(DFMSEARCH::Global::fileNameIndexDirectory, [&indexDir]() {
+        return indexDir;
+    });
+
+    SearchOptions options = createBaseOptions(rootDir);
+    SizeRangeFilter sizeFilter;
+    sizeFilter.setMin(1024);
+    options.setSizeRangeFilter(sizeFilter);
+
+    std::unique_ptr<SearchEngine> engine(SearchEngine::create(SearchType::FileName));
+    engine->setSearchOptions(options);
+
+    const SearchResultExpected expected = engine->searchSync(SearchQuery::createSimpleQuery(QString()));
+    QVERIFY(expected.hasValue());
+    QCOMPARE(resultPaths(expected), QStringList { rootDir + "/large.txt" });
+}
+
 void tst_FileNameSearchEngine::search_keywordAndTypeFilter_requiresBoth()
 {
     QTemporaryDir tempDir;
@@ -669,6 +694,177 @@ void tst_FileNameSearchEngine::search_multipleTimeFilters_requireBoth()
     QVERIFY(expected.hasValue());
 
     QCOMPARE(resultPaths(expected), QStringList { rootDir + "/both.txt" });
+}
+
+void tst_FileNameSearchEngine::search_indexed_accessTimeFilter_postFiltersCandidates()
+{
+    QTemporaryDir tempDir;
+    QVERIFY(tempDir.isValid());
+
+    const QString rootDir = tempDir.path() + "/docs";
+    const QString indexDir = tempDir.path() + "/filename-index";
+    QVERIFY(QDir().mkpath(rootDir));
+
+    const QString recentAccess = rootDir + "/recent-access.txt";
+    const QString oldAccess = rootDir + "/old-access.txt";
+    QVERIFY(createFileWithSize(recentAccess, 16));
+    QVERIFY(createFileWithSize(oldAccess, 16));
+
+    const QDateTime now = QDateTime::currentDateTime();
+    const QDateTime oldTime = now.addDays(-10);
+    const QDateTime recentTime = now.addSecs(-600);
+    // 修改时间与访问时间刻意错开，证明按访问时间过滤而不是按修改时间过滤
+    QVERIFY(setFileTimes(recentAccess, oldTime, recentTime));
+    QVERIFY(setFileTimes(oldAccess, recentTime, oldTime));
+
+    createFileNameIndex(indexDir, {
+                                      { recentAccess, "recent-access.txt", "doc", "txt", "", "", "N", 1650000000, 1600000000, 16, "16 B" },
+                                      { oldAccess, "old-access.txt", "doc", "txt", "", "", "N", 1650000000, 1600000000, 16, "16 B" },
+                              });
+
+    stub_ext::StubExt stub;
+    stub.set_lamda(DFMSEARCH::Global::fileNameIndexDirectory, [&indexDir]() {
+        return indexDir;
+    });
+
+    SearchOptions options = createBaseOptions(rootDir);
+    TimeRangeFilter timeFilter;
+    timeFilter.setTimeField(TimeField::AccessTime)
+            .setRange(now.addSecs(-3600), now.addSecs(3600));
+    options.setTimeRangeFilter(timeFilter);
+
+    std::unique_ptr<SearchEngine> engine(SearchEngine::create(SearchType::FileName));
+    engine->setSearchOptions(options);
+
+    // 仅访问时间条件、无关键词：应走 MatchAllDocsQuery 候选集 + 实时 stat 二次筛选
+    const SearchResultExpected expected = engine->searchSync(SearchQuery::createSimpleQuery(""));
+    QVERIFY(expected.hasValue());
+    QCOMPARE(resultPaths(expected), QStringList { recentAccess });
+}
+
+void tst_FileNameSearchEngine::search_indexed_bothIncludesAccessTime_butBirthOrModifyDoesNot()
+{
+    QTemporaryDir tempDir;
+    QVERIFY(tempDir.isValid());
+
+    const QString rootDir = tempDir.path() + "/docs";
+    const QString indexDir = tempDir.path() + "/filename-index";
+    QVERIFY(QDir().mkpath(rootDir));
+
+    const QString birthOnly = rootDir + "/birth-only.txt";
+    const QString accessOnly = rootDir + "/access-only.txt";
+    const QString neither = rootDir + "/neither.txt";
+    QVERIFY(createFileWithSize(birthOnly, 16));
+    QVERIFY(createFileWithSize(accessOnly, 16));
+    QVERIFY(createFileWithSize(neither, 16));
+
+    const QDateTime now = QDateTime::currentDateTime();
+    const qint64 nowSecs = now.toSecsSinceEpoch();
+    const qint64 recentSecs = nowSecs - 600;
+    const qint64 oldSecs = nowSecs - 10 * 86400;
+    const QDateTime recentTime = QDateTime::fromSecsSinceEpoch(recentSecs);
+    const QDateTime oldTime = QDateTime::fromSecsSinceEpoch(oldSecs);
+
+    // 实际 stat 访问时间：只有 accessOnly 近期访问过
+    QVERIFY(setFileTimes(birthOnly, oldTime, oldTime));
+    QVERIFY(setFileTimes(accessOnly, oldTime, recentTime));
+    QVERIFY(setFileTimes(neither, oldTime, oldTime));
+
+    // 索引内创建/修改时间：birthOnly 的 birth 近期，accessOnly/neither 均过期
+    createFileNameIndex(indexDir, {
+                                      { birthOnly, "birth-only.txt", "doc", "txt", "", "", "N",
+                                        oldSecs, recentSecs, 16, "16 B" },
+                                      { accessOnly, "access-only.txt", "doc", "txt", "", "", "N",
+                                        oldSecs, oldSecs, 16, "16 B" },
+                                      { neither, "neither.txt", "doc", "txt", "", "", "N",
+                                        oldSecs, oldSecs, 16, "16 B" },
+                              });
+
+    stub_ext::StubExt stub;
+    stub.set_lamda(DFMSEARCH::Global::fileNameIndexDirectory, [&indexDir]() {
+        return indexDir;
+    });
+
+    auto runWithField = [&rootDir, &now](TimeField field) -> QStringList {
+        SearchOptions options = createBaseOptions(rootDir);
+        TimeRangeFilter timeFilter;
+        timeFilter.setTimeField(field)
+                .setRange(now.addSecs(-3600), now.addSecs(3600));
+        options.setTimeRangeFilter(timeFilter);
+
+        std::unique_ptr<SearchEngine> engine(SearchEngine::create(SearchType::FileName));
+        engine->setSearchOptions(options);
+
+        const SearchResultExpected expected = engine->searchSync(SearchQuery::createSimpleQuery(""));
+        if (!expected.hasValue()) {
+            return {};
+        }
+        QStringList paths = resultPaths(expected);
+        std::sort(paths.begin(), paths.end());
+        return paths;
+    };
+
+    const QStringList bothPaths = runWithField(TimeField::Both);
+    QCOMPARE(bothPaths.size(), 2);
+    QVERIFY(bothPaths.contains(accessOnly));
+    QVERIFY(bothPaths.contains(birthOnly));
+    QVERIFY(!bothPaths.contains(neither));
+
+    const QStringList birthOrModifyPaths = runWithField(TimeField::BirthOrModify);
+    QCOMPARE(birthOrModifyPaths, QStringList { birthOnly });
+
+    const QStringList accessPaths = runWithField(TimeField::AccessTime);
+    QCOMPARE(accessPaths, QStringList { accessOnly });
+}
+
+void tst_FileNameSearchEngine::search_indexed_accessTimeFilter_appliesMaxResultsAfterFiltering()
+{
+    QTemporaryDir tempDir;
+    QVERIFY(tempDir.isValid());
+
+    const QString rootDir = tempDir.path() + "/docs";
+    const QString indexDir = tempDir.path() + "/filename-index";
+    QVERIFY(QDir().mkpath(rootDir));
+
+    const QString oldOne = rootDir + "/old-one.txt";
+    const QString oldTwo = rootDir + "/old-two.txt";
+    const QString recentOne = rootDir + "/recent-one.txt";
+    QVERIFY(createFileWithSize(oldOne, 16));
+    QVERIFY(createFileWithSize(oldTwo, 16));
+    QVERIFY(createFileWithSize(recentOne, 16));
+
+    const QDateTime now = QDateTime::currentDateTime();
+    const QDateTime oldTime = now.addDays(-10);
+    const QDateTime recentTime = now.addSecs(-600);
+    QVERIFY(setFileTimes(oldOne, oldTime, oldTime));
+    QVERIFY(setFileTimes(oldTwo, oldTime, oldTime));
+    QVERIFY(setFileTimes(recentOne, oldTime, recentTime));
+
+    // 把不命中访问时间的文档放在前面，验证先过滤再按 maxResults 截断
+    createFileNameIndex(indexDir, {
+                                      { oldOne, "old-one.txt", "doc", "txt", "", "", "N", 1650000000, 1600000000, 16, "16 B" },
+                                      { oldTwo, "old-two.txt", "doc", "txt", "", "", "N", 1650000000, 1600000000, 16, "16 B" },
+                                      { recentOne, "recent-one.txt", "doc", "txt", "", "", "N", 1650000000, 1600000000, 16, "16 B" },
+                              });
+
+    stub_ext::StubExt stub;
+    stub.set_lamda(DFMSEARCH::Global::fileNameIndexDirectory, [&indexDir]() {
+        return indexDir;
+    });
+
+    SearchOptions options = createBaseOptions(rootDir);
+    options.setMaxResults(1);
+    TimeRangeFilter timeFilter;
+    timeFilter.setTimeField(TimeField::AccessTime)
+            .setRange(now.addSecs(-3600), now.addSecs(3600));
+    options.setTimeRangeFilter(timeFilter);
+
+    std::unique_ptr<SearchEngine> engine(SearchEngine::create(SearchType::FileName));
+    engine->setSearchOptions(options);
+
+    const SearchResultExpected expected = engine->searchSync(SearchQuery::createSimpleQuery(""));
+    QVERIFY(expected.hasValue());
+    QCOMPARE(resultPaths(expected), QStringList { recentOne });
 }
 
 void tst_FileNameSearchEngine::search_pinyinAndAcronym_queriesMatchIndexedFields()
@@ -1320,7 +1516,7 @@ void tst_FileNameSearchEngine::realtime_multiSearchPaths_areAllTraversed()
     QVERIFY(paths.contains(dirTwo + "/beta.txt"));
 }
 
-void tst_FileNameSearchEngine::realtime_timeFilterBothField_matchesBirthOrModifyTime()
+void tst_FileNameSearchEngine::realtime_timeFilterBirthOrModify_matchesBirthOrModifyTime()
 {
     QTemporaryDir tempDir;
     QVERIFY(tempDir.isValid());
@@ -1333,8 +1529,8 @@ void tst_FileNameSearchEngine::realtime_timeFilterBothField_matchesBirthOrModify
     // 范围取包含"现在"的区间 [now-1h, now+1h]，则所有文件 birth 都在范围内：
     // - modify-in-range.txt：modify=创建时刻（默认，在范围内）
     // - modify-out-of-range.txt：modify 推到 4h 前（范围外）
-    // Both 语义（birth OR modify）下两个文件都应命中——birth 分支救回后者；
-    // 而 ModifyTime-only 语义下只有前者命中，以此证明 Both 的并集行为。
+    // BirthOrModify 语义（birth OR modify）下两个文件都应命中——birth 分支救回后者；
+    // 而 ModifyTime-only 语义下只有前者命中，以此证明 BirthOrModify 的并集行为。
     const QString modifyInRange = rootDir + "/modify-in-range.txt";
     const QString modifyOutOfRange = rootDir + "/modify-out-of-range.txt";
     QVERIFY(createFileWithSize(modifyInRange, 8));
@@ -1372,8 +1568,8 @@ void tst_FileNameSearchEngine::realtime_timeFilterBothField_matchesBirthOrModify
         return paths;
     };
 
-    // Both：birth（≈now，范围内）使 modify 范围外的文件也命中
-    const QStringList bothPaths = runWithTimeField(TimeField::Both);
+    // BirthOrModify：birth（≈now，范围内）使 modify 范围外的文件也命中
+    const QStringList bothPaths = runWithTimeField(TimeField::BirthOrModify);
     QCOMPARE(bothPaths.size(), 2);
     QVERIFY(bothPaths.contains(modifyInRange));
     QVERIFY(bothPaths.contains(modifyOutOfRange));
@@ -1381,6 +1577,44 @@ void tst_FileNameSearchEngine::realtime_timeFilterBothField_matchesBirthOrModify
     // 对照：ModifyTime-only 下 modify 范围外的文件不命中
     const QStringList modifyOnlyPaths = runWithTimeField(TimeField::ModifyTime);
     QCOMPARE(modifyOnlyPaths, QStringList { modifyInRange });
+}
+
+void tst_FileNameSearchEngine::realtime_accessTimeFilter_andBothIncludeAccessTime()
+{
+    QTemporaryDir tempDir;
+    QVERIFY(tempDir.isValid());
+
+    const QString rootDir = tempDir.path() + "/docs";
+    QVERIFY(QDir().mkpath(rootDir));
+
+    const QString targetFile = rootDir + "/future-access.txt";
+    QVERIFY(createFileWithSize(targetFile, 8));
+
+    // 选择未来的访问时间作为范围：文件 birth=现在、modify=过去，均不在范围内，
+    // 只有 stat 访问时间会命中，以此验证 AccessTime 与 Both 的访问时间分支。
+    const QDateTime now = QDateTime::currentDateTime();
+    const QDateTime futureAccess = now.addSecs(3600);
+    const QDateTime oldModify = now.addDays(-10);
+    QVERIFY(setFileTimes(targetFile, oldModify, futureAccess));
+
+    auto runWithField = [&rootDir, &now](TimeField field) -> QStringList {
+        SearchOptions options = createRealtimeOptions(rootDir);
+        TimeRangeFilter timeFilter;
+        timeFilter.setTimeField(field)
+                .setRange(now.addSecs(1800), now.addSecs(5400));
+        options.setTimeRangeFilter(timeFilter);
+
+        std::unique_ptr<SearchEngine> engine(SearchEngine::create(SearchType::FileName));
+        engine->setSearchOptions(options);
+
+        const SearchResultExpected expected = engine->searchSync(SearchQuery::createSimpleQuery(".txt"));
+        return expected.hasValue() ? resultPaths(expected) : QStringList();
+    };
+
+    QCOMPARE(runWithField(TimeField::AccessTime), QStringList { targetFile });
+    QCOMPARE(runWithField(TimeField::Both), QStringList { targetFile });
+    QVERIFY(runWithField(TimeField::ModifyTime).isEmpty());
+    QVERIFY(runWithField(TimeField::BirthOrModify).isEmpty());
 }
 
 void tst_FileNameSearchEngine::realtime_multipleTimeFilters_requireBoth()

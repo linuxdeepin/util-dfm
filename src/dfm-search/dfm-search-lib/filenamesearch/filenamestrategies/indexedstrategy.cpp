@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2025 - 2026 UnionTech Software Technology Co., Ltd.
 //
 // SPDX-License-Identifier: GPL-3.0-or-later
+#include <algorithm>
 #include "indexedstrategy.h"
 
 #include <unistd.h>
@@ -431,7 +432,13 @@ void FileNameIndexedStrategy::executeIndexQuery(const IndexQuery &query)
     searchTimer.start();
 
     // 执行搜索
-    int32_t maxResults = m_options.maxResults() > 0 ? m_options.maxResults() : reader->numDocs();
+    const bool needsTimePostFilter = TimeRangeUtils::hasAccessTimePostFilter(m_options.timeRangeFilters());
+    const int32_t resultLimit = m_options.maxResults() > 0 ? m_options.maxResults() : 0;
+    int32_t maxResults = resultLimit > 0 ? resultLimit : reader->numDocs();
+    if (needsTimePostFilter) {
+        // Filtering must happen before the maxResults cut, so collect all candidates.
+        maxResults = reader->numDocs();
+    }
 
     // 使用自定义 CancellableCollector 实现可中断搜索
     Collection<ScoreDocPtr> scoreDocs;
@@ -457,12 +464,23 @@ void FileNameIndexedStrategy::executeIndexQuery(const IndexQuery &query)
     QElapsedTimer resultTimer;
     resultTimer.start();
     auto docsSize = scoreDocs.size();
-    m_results.reserve(docsSize);
+    m_results.reserve(resultLimit > 0 ? std::min<int32_t>(docsSize, resultLimit) : docsSize);
+
+    auto parseTimestampField = [](const Lucene::DocumentPtr &d, const wchar_t *field) {
+        const QString value = QString::fromStdWString(d->get(field));
+        bool ok = false;
+        const qint64 timestamp = value.toLongLong(&ok);
+        return (ok && timestamp > 0) ? timestamp : 0;
+    };
 
     // 实时处理搜索结果
+    int resultCount = 0;
     for (int i = 0; i < docsSize; i++) {
         if (m_cancelledRef && m_cancelledRef->load()) {
             qInfo() << "Filename search cancelled";
+            break;
+        }
+        if (resultLimit > 0 && resultCount >= resultLimit) {
             break;
         }
 
@@ -473,6 +491,15 @@ void FileNameIndexedStrategy::executeIndexQuery(const IndexQuery &query)
 
             // Path filtering, excluded paths, hidden file — handled at query layer
 
+            if (needsTimePostFilter) {
+                const qint64 birthTimeSecs = parseTimestampField(doc, LuceneFieldNames::FileName::kBirthTime);
+                const qint64 modifyTimeSecs = parseTimestampField(doc, LuceneFieldNames::FileName::kModifyTime);
+                if (!TimeRangeUtils::matchesPostTimeRangeFilters(
+                            m_options.timeRangeFilters(), birthTimeSecs, modifyTimeSecs, path)) {
+                    continue;
+                }
+            }
+
             // 处理搜索结果
             if (Q_UNLIKELY(m_options.detailedResultsEnabled())) {
                 m_results.append(processDetailedSearchResult(path, doc));
@@ -480,6 +507,8 @@ void FileNameIndexedStrategy::executeIndexQuery(const IndexQuery &query)
                 SearchResult result(path);
                 m_results.append(std::move(result));
             }
+
+            ++resultCount;
 
             // 实时发送结果
             if (Q_UNLIKELY(m_options.resultFoundEnabled()))
@@ -685,15 +714,22 @@ Lucene::QueryPtr FileNameIndexedStrategy::buildLuceneQuery(const IndexQuery &que
         hasValidQuery = true;
     }
 
-    // Add time range filter queries (combined with AND)
+    // Add time range filter queries (combined with AND).
+    // AccessTime/Both are evaluated against live stat access time in the post-filter stage.
     if (m_options.hasTimeRangeFilter()) {
+        const QList<TimeRangeFilter> filters = m_options.timeRangeFilters();
         QueryPtr timeQuery = TimeRangeUtils::buildTimeRangeFiltersQuery(
-                m_options.timeRangeFilters(),
+                filters,
                 LuceneFieldNames::FileName::kBirthTime,
                 LuceneFieldNames::FileName::kModifyTime);
 
         if (timeQuery) {
             finalQuery->add(timeQuery, BooleanClause::MUST);
+            hasValidQuery = true;
+        } else if (!hasValidQuery && TimeRangeUtils::hasAccessTimePostFilter(filters)) {
+            // Only access-time-dependent conditions: keep the search in indexed mode
+            // by taking all index docs as candidates, then post-filter by stat.
+            finalQuery->add(newLucene<MatchAllDocsQuery>(), BooleanClause::MUST);
             hasValidQuery = true;
         }
     }

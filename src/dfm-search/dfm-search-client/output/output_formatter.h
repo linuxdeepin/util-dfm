@@ -11,8 +11,34 @@
 
 #include <QObject>
 #include <QJsonObject>
+#include <QString>
 
 namespace dfmsearch {
+
+/**
+ * @brief Canonical output token for a TimeField value
+ *
+ * Shared by JSON and text formatters so external consumers see one stable
+ * spelling for each enum value (matching the CLI --time-field tokens for the
+ * directly selectable fields).
+ */
+inline QString timeFieldOutputName(DFMSEARCH::TimeField field)
+{
+    switch (field) {
+    case DFMSEARCH::TimeField::BirthTime:
+        return QStringLiteral("birth");
+    case DFMSEARCH::TimeField::ModifyTime:
+    case DFMSEARCH::TimeField::Unspecified:
+        return QStringLiteral("modify");
+    case DFMSEARCH::TimeField::Both:
+        return QStringLiteral("both");
+    case DFMSEARCH::TimeField::AccessTime:
+        return QStringLiteral("access");
+    case DFMSEARCH::TimeField::BirthOrModify:
+        return QStringLiteral("birth-or-modify");
+    }
+    Q_UNREACHABLE();
+}
 
 /**
  * @brief 搜索结果输出格式化器基类

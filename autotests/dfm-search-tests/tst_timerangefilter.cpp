@@ -63,6 +63,15 @@ void tst_TimeRangeFilter::set_time_field_test()
 
     filter.setTimeField(TimeField::ModifyTime);
     QCOMPARE(filter.timeField(), TimeField::ModifyTime);
+
+    filter.setTimeField(TimeField::AccessTime);
+    QCOMPARE(filter.timeField(), TimeField::AccessTime);
+
+    filter.setTimeField(TimeField::BirthOrModify);
+    QCOMPARE(filter.timeField(), TimeField::BirthOrModify);
+
+    filter.setTimeField(TimeField::Both);
+    QCOMPARE(filter.timeField(), TimeField::Both);
 }
 
 void tst_TimeRangeFilter::set_last_test()

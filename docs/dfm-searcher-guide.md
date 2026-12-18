@@ -330,7 +330,7 @@ dfm-searcher --time-range="2025-01-01,2025-12-31" "报告" /home/user
 dfm-searcher --time-range="2025-06-01 09:00,2025-06-30 18:00" "报告" /home/user
 ```
 
-### 25. 按创建时间 vs 修改时间
+### 25. 按创建时间 / 修改时间 / 访问时间
 
 ```bash
 # 默认按修改时间（modify）
@@ -338,7 +338,15 @@ dfm-searcher --time-last=7d "报告" /home/user
 
 # 按创建时间（birth）
 dfm-searcher --time-field=birth --time-last=7d "报告" /home/user
+
+# 按文件系统访问时间（access，取自 stat 的 st_atim）
+dfm-searcher --time-field=access --time-last=7d "报告" /home/user
+
+# 创建、修改、访问任一时间内命中（both）
+dfm-searcher --time-field=both --time-last=7d "报告" /home/user
 ```
+
+> 说明：访问时间以查询时 `stat` 获取的文件系统访问时间为准；索引模式会先按其他索引条件缩小候选集，再对候选文件做访问时间筛选。
 
 ### 26. 时间 + 实时搜索组合
 
@@ -842,7 +850,7 @@ dfm-searcher preview /home/user/doc.txt --offset=500 --max-preview=100 -j
 | `--max-preview=<n>` | `200` | 内容预览长度 |
 | `--filename=<keyword>` | 无 | 在内容/OCR 搜索中按文件名过滤 |
 | `--semantic`, `-s` | 关 | 启用语义搜索 |
-| `--time-field=<birth\|modify>` | `modify` | 时间字段 |
+| `--time-field=<birth\|modify\|access\|both>` | `modify` | 时间字段（both = 创建/修改/访问三者并集） |
 | `--time-last=<N><unit>` | 无 | 最近 N 时间段 |
 | `--time-today` 等预设 | 无 | 预设时间范围 |
 | `--time-range=<start>,<end>` | 无 | 自定义时间范围 |

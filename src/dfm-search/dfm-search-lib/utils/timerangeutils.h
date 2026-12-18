@@ -6,6 +6,8 @@
 
 #include <QDateTime>
 #include <QList>
+#include <QString>
+#include <functional>
 
 #include <lucene++/LuceneHeaders.h>
 
@@ -44,18 +46,32 @@ Lucene::QueryPtr buildNumericRangeQuery(
         bool includeUpper);
 
 /**
- * @brief Build a Lucene query for time range filtering, supporting TimeField::Both
+ * @brief Check whether a time field needs post-filtering with a live stat access time
  *
- * When filter.timeField() is TimeField::Both, this builds a BooleanQuery with SHOULD
- * clauses for both birth_time and modify_time fields. Otherwise, it builds a single
- * NumericRangeQuery for the specified field.
+ * AccessTime has no index field, and Both includes AccessTime in its union, so
+ * neither can be pushed down as a MUST Lucene clause.
+ */
+bool requiresAccessTimePostFilter(TimeField field);
+
+/**
+ * @brief Check whether any configured filter needs access-time post-filtering
+ */
+bool hasAccessTimePostFilter(const QList<TimeRangeFilter> &filters);
+
+/**
+ * @brief Build a Lucene query for index-expressible time range filters
+ *
+ * BirthTime and ModifyTime build a NumericRangeQuery for the corresponding
+ * field. BirthOrModify builds a BooleanQuery with SHOULD clauses for both
+ * fields. AccessTime and Both return nullptr because they depend on live stat
+ * access time and must be evaluated in the post-filter stage.
  *
  * The returned query is designed to be added to an outer query with BooleanClause::MUST.
  *
  * @param filter The time range filter containing field selection and range
  * @param birthTimeField The Lucene field name for birth time
  * @param modifyTimeField The Lucene field name for modification time
- * @return A Lucene query (single NumericRangeQuery or BooleanQuery for Both), or nullptr if invalid
+ * @return A Lucene query, or nullptr if the filter is invalid or not index-expressible
  */
 Lucene::QueryPtr buildTimeRangeFilterQuery(
         const TimeRangeFilter &filter,
@@ -78,6 +94,44 @@ Lucene::QueryPtr buildTimeRangeFiltersQuery(
         const QList<TimeRangeFilter> &filters,
         const wchar_t *birthTimeField,
         const wchar_t *modifyTimeField);
+
+/**
+ * @brief Evaluate a single time range filter using lazy time getters
+ *
+ * Getter callbacks are only invoked for the fields required by filter.timeField().
+ * For Both, creation/modification are checked before access time, so accessTime
+ * is not requested unless needed. Invalid filters are treated as matching.
+ */
+bool matchesTimeRangeFilter(
+        const TimeRangeFilter &filter,
+        const std::function<QDateTime()> &birthTime,
+        const std::function<QDateTime()> &modifyTime,
+        const std::function<QDateTime()> &accessTime);
+
+/**
+ * @brief Evaluate multiple time range filters combined with logical AND
+ */
+bool matchesTimeRangeFilters(
+        const QList<TimeRangeFilter> &filters,
+        const std::function<QDateTime()> &birthTime,
+        const std::function<QDateTime()> &modifyTime,
+        const std::function<QDateTime()> &accessTime);
+
+/**
+ * @brief Evaluate post-filter time conditions for an indexed candidate
+ *
+ * Only filters requiring live access-time evaluation (AccessTime and Both) are
+ * checked; index-expressible filters are assumed to have been applied by the
+ * Lucene query. Creation/modification timestamps come from stored index fields
+ * (consistent with existing indexed time filtering; index freshness is handled
+ * by deepin-anything update tasks, not per-query stat refresh) and access time
+ * is read from the filesystem with QFileInfo::lastRead().
+ */
+bool matchesPostTimeRangeFilters(
+        const QList<TimeRangeFilter> &filters,
+        qint64 birthTimeSecs,
+        qint64 modifyTimeSecs,
+        const QString &filePath);
 
 }   // namespace TimeRangeUtils
 

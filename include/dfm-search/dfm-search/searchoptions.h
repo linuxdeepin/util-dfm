@@ -262,8 +262,9 @@ public:
      * @brief Sets the time range filter for search operations.
      *
      * The time range filter allows filtering search results based on file
-     * creation time or modification time. Both preset ranges (like "Today",
-     * "Last 7 days") and custom datetime ranges are supported.
+     * creation time, modification time, or last access time. Both preset
+     * ranges (like "Today", "Last 7 days") and custom datetime ranges are
+     * supported.
      *
      * This replaces any previously configured time range filters with the
      * single given filter. To combine multiple time conditions (for example,
@@ -291,9 +292,10 @@ public:
      * @brief Sets multiple time range filters for search operations.
      *
      * All valid filters are combined with logical AND: a file must satisfy
-     * every filter to match. Within a single filter, TimeField::Both keeps
-     * its existing union (OR) semantics between creation and modification
-     * time. Invalid filters are ignored.
+     * every filter to match. Within a single filter, TimeField::BirthOrModify
+     * matches creation or modification time, while TimeField::Both matches
+     * creation, modification, or access time (union/OR semantics). Invalid
+     * filters are ignored.
      *
      * @param filters The TimeRangeFilters to apply
      * @sa timeRangeFilters(), addTimeRangeFilter(), clearTimeRangeFilters()

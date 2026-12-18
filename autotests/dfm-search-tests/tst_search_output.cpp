@@ -130,6 +130,8 @@ private Q_SLOTS:
     void jsonOutput_filenamePinyinContract();
     void textOutput_filenamePinyinContract();
     void jsonOutput_timeRangeFilterFieldContract();
+    void textOutput_timeRangeFilterFieldContract();
+    void jsonOutput_semanticTimeFieldContract();
 };
 
 void tst_SearchOutput::previewOutputHelpers_includeCharCount()
@@ -387,7 +389,60 @@ void tst_SearchOutput::jsonOutput_timeRangeFilterFieldContract()
 
     QCOMPARE(fieldForTimeField(TimeField::BirthTime), QString("birth"));
     QCOMPARE(fieldForTimeField(TimeField::ModifyTime), QString("modify"));
+    QCOMPARE(fieldForTimeField(TimeField::Unspecified), QString("modify"));
     QCOMPARE(fieldForTimeField(TimeField::Both), QString("both"));
+    QCOMPARE(fieldForTimeField(TimeField::AccessTime), QString("access"));
+    QCOMPARE(fieldForTimeField(TimeField::BirthOrModify), QString("birth-or-modify"));
+}
+
+void tst_SearchOutput::textOutput_timeRangeFilterFieldContract()
+{
+    auto textForTimeField = [](TimeField field) {
+        TimeRangeFilter filter;
+        filter.setTimeField(field).setToday();
+
+        dfmsearch::TextOutput output;
+        output.setTimeFilterInfo(true, filter);
+        output.setSearchContext("doc", "/tmp", SearchType::FileName, SearchMethod::Indexed);
+        return captureStdout([&]() {
+            output.outputSearchStarted();
+        });
+    };
+
+    QVERIFY(textForTimeField(TimeField::BirthTime).contains("Time range filter: birth"));
+    QVERIFY(textForTimeField(TimeField::ModifyTime).contains("Time range filter: modify"));
+    QVERIFY(textForTimeField(TimeField::Unspecified).contains("Time range filter: modify"));
+    QVERIFY(textForTimeField(TimeField::Both).contains("Time range filter: both"));
+    QVERIFY(textForTimeField(TimeField::AccessTime).contains("Time range filter: access"));
+    QVERIFY(textForTimeField(TimeField::BirthOrModify).contains("Time range filter: birth-or-modify"));
+}
+
+void tst_SearchOutput::jsonOutput_semanticTimeFieldContract()
+{
+    auto semanticFieldForTimeField = [](TimeField field) {
+        ParsedIntent intent;
+        intent.timeConstraint().setKind(TimeConstraintKind::Preset);
+        intent.timeConstraint().setPreset(TimePreset::Today);
+        intent.timeConstraint().setTimeField(field);
+
+        dfmsearch::JsonOutput output(true);
+        output.setParsedIntent(intent);
+        output.setSearchContext("doc", "/tmp", SearchType::Semantic, SearchMethod::Indexed);
+        const QString jsonText = captureStdout([&]() {
+            output.outputSearchStarted();
+        });
+        const QJsonObject root = QJsonDocument::fromJson(jsonText.toUtf8()).object();
+        const QJsonObject search = root.value("search").toObject();
+        return search.value("intent").toObject()
+                .value("timeConstraint").toObject()
+                .value("timeField").toString();
+    };
+
+    QCOMPARE(semanticFieldForTimeField(TimeField::BirthTime), QString("birth"));
+    QCOMPARE(semanticFieldForTimeField(TimeField::ModifyTime), QString("modify"));
+    QCOMPARE(semanticFieldForTimeField(TimeField::Both), QString("both"));
+    QCOMPARE(semanticFieldForTimeField(TimeField::AccessTime), QString("access"));
+    QCOMPARE(semanticFieldForTimeField(TimeField::BirthOrModify), QString("birth-or-modify"));
 }
 
 QObject *create_tst_SearchOutput()
