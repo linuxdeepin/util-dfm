@@ -29,6 +29,10 @@ class TimeRangeFilterData;
  * TimeRangeFilter filter;
  * filter.setTimeField(TimeField::BirthTime).setToday();
  *
+ * // Files accessed in last 24 hours
+ * TimeRangeFilter filter;
+ * filter.setTimeField(TimeField::AccessTime).setLast(24, TimeUnit::Hours);
+ *
  * // Custom time range
  * TimeRangeFilter filter;
  * filter.setTimeField(TimeField::ModifyTime).setRange(startDate, endDate);
@@ -72,7 +76,8 @@ public:
 
     /**
      * @brief Set the time field to filter on
-     * @param field The time field (BirthTime or ModifyTime)
+     * @param field The time field (BirthTime, ModifyTime, AccessTime,
+     *              BirthOrModify, or Both)
      * @return Reference to this filter for method chaining
      */
     TimeRangeFilter &setTimeField(TimeField field);

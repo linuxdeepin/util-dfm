@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 UnionTech Software Technology Co., Ltd.
 //
 // SPDX-License-Identifier: GPL-3.0-or-later
+#include <algorithm>
 #include "indexedstrategy.h"
 
 #include <QDir>
@@ -172,7 +173,8 @@ Lucene::QueryPtr OcrTextIndexedStrategy::buildLuceneQuery(const SearchQuery &que
             mainQuery = finalQuery;
         }
 
-        // Add time range filter queries (combined with AND)
+        // Add index-expressible time range filter queries (combined with AND).
+        // AccessTime/Both are evaluated against live stat access time in the post-filter stage.
         if (m_options.hasTimeRangeFilter()) {
             QueryPtr timeQuery = TimeRangeUtils::buildTimeRangeFiltersQuery(
                     m_options.timeRangeFilters(),
@@ -341,6 +343,8 @@ void OcrTextIndexedStrategy::processSearchResults(const Lucene::IndexSearcherPtr
     int previewLen = optAPI.maxPreviewLength() > 0 ? optAPI.maxPreviewLength() : 50;
     bool enableRetrieval = optAPI.isFullTextRetrievalEnabled();
     bool detailedResults = m_options.detailedResultsEnabled();
+    const bool needsTimePostFilter = TimeRangeUtils::hasAccessTimePostFilter(m_options.timeRangeFilters());
+    const int32_t resultLimit = m_options.maxResults() > 0 ? m_options.maxResults() : 0;
 
     // Build field selector to avoid loading the large 'ocr_contents' field when not needed.
     // The ocr_contents field stores OCR-recognized text and loading it for every result
@@ -350,22 +354,36 @@ void OcrTextIndexedStrategy::processSearchResults(const Lucene::IndexSearcherPtr
         fieldsToLoad.add(LuceneFieldNames::OcrText::kOcrContents);
     }
     fieldsToLoad.add(LuceneFieldNames::OcrText::kPath);
+    if (detailedResults || needsTimePostFilter) {
+        fieldsToLoad.add(LuceneFieldNames::OcrText::kModifyTime);
+        fieldsToLoad.add(LuceneFieldNames::OcrText::kBirthTime);
+    }
     if (Q_UNLIKELY(detailedResults)) {
         fieldsToLoad.add(LuceneFieldNames::OcrText::kFilename);
         fieldsToLoad.add(LuceneFieldNames::OcrText::kIsHidden);
-        fieldsToLoad.add(LuceneFieldNames::OcrText::kModifyTime);
-        fieldsToLoad.add(LuceneFieldNames::OcrText::kBirthTime);
         fieldsToLoad.add(LuceneFieldNames::OcrText::kCheckSum);
         fieldsToLoad.add(LuceneFieldNames::OcrText::kFileSize);
     }
     Lucene::FieldSelectorPtr fieldSelector = newLucene<Lucene::MapFieldSelector>(fieldsToLoad);
 
     // Pre-allocate to avoid reallocation during append
-    m_results.reserve(m_results.size() + static_cast<int>(docsSize));
+    const int32_t reserveCount = resultLimit > 0 ? std::min<int32_t>(docsSize, resultLimit) : docsSize;
+    m_results.reserve(m_results.size() + reserveCount);
 
+    auto parseTimestampField = [](const Lucene::DocumentPtr &doc, const wchar_t *field) {
+        const QString value = QString::fromStdWString(doc->get(field));
+        bool ok = false;
+        const qint64 timestamp = value.toLongLong(&ok);
+        return (ok && timestamp > 0) ? timestamp : 0;
+    };
+
+    int32_t resultCount = 0;
     for (int32_t i = 0; i < docsSize; ++i) {
         if (m_cancelledRef && m_cancelledRef->load()) {
             qInfo() << "OCR text search cancelled";
+            break;
+        }
+        if (resultLimit > 0 && resultCount >= resultLimit) {
             break;
         }
 
@@ -398,7 +416,17 @@ void OcrTextIndexedStrategy::processSearchResults(const Lucene::IndexSearcherPtr
                 continue;
             }
 
-            SearchResult result(QString::fromStdWString(pathField));
+            const QString filePath = QString::fromStdWString(pathField);
+            if (needsTimePostFilter) {
+                const qint64 birthTimeSecs = parseTimestampField(doc, LuceneFieldNames::OcrText::kBirthTime);
+                const qint64 modifyTimeSecs = parseTimestampField(doc, LuceneFieldNames::OcrText::kModifyTime);
+                if (!TimeRangeUtils::matchesPostTimeRangeFilters(
+                            m_options.timeRangeFilters(), birthTimeSecs, modifyTimeSecs, filePath)) {
+                    continue;
+                }
+            }
+
+            SearchResult result(filePath);
 
             // 设置 OCR 内容结果
             OcrTextResultAPI resultApi(result);
@@ -485,6 +513,7 @@ void OcrTextIndexedStrategy::processSearchResults(const Lucene::IndexSearcherPtr
 
             // Add to result collection
             m_results.append(std::move(result));
+            ++resultCount;
 
             // Real-time result emission
             if (Q_UNLIKELY(m_options.resultFoundEnabled()))
@@ -554,6 +583,10 @@ void OcrTextIndexedStrategy::performOcrTextSearch(const SearchQuery &query)
         searchTimer.start();
 
         int32_t maxResults = m_options.maxResults() > 0 ? m_options.maxResults() : reader->numDocs();
+        if (TimeRangeUtils::hasAccessTimePostFilter(m_options.timeRangeFilters())) {
+            // Filtering must happen before the maxResults cut, so collect all candidates.
+            maxResults = reader->numDocs();
+        }
 
         // Use custom CancellableCollector for interruptible search
         Collection<ScoreDocPtr> scoreDocs;

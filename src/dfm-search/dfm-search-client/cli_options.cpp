@@ -43,7 +43,7 @@ CliOptions::CliOptions()
       m_semanticOption(QStringList() << "semantic"
                                      << "s",
                        "Enable semantic natural language search"),
-      m_timeFieldOption(QStringList() << "time-field", "Time field to filter (birth or modify)", "field", "modify"),
+      m_timeFieldOption(QStringList() << "time-field", "Time field to filter (birth, modify, access or both)", "field", "modify"),
       m_timeLastOption(QStringList() << "time-last", "Rolling time window (e.g., 3d, 2h, 30m)", "duration"),
       m_timeTodayOption(QStringList() << "time-today", "Filter files from today"),
       m_timeYesterdayOption(QStringList() << "time-yesterday", "Filter files from yesterday"),
@@ -161,7 +161,7 @@ void CliOptions::printHelp() const
     std::cout << "  --filename=<keyword>           Search by filename in content/ocr index" << std::endl;
     std::cout << std::endl;
     std::cout << "Time Range Filter Options:" << std::endl;
-    std::cout << "  --time-field=<birth|modify>    Time field to filter (birth=creation, modify=modification)" << std::endl;
+    std::cout << "  --time-field=<birth|modify|access|both> Time field to filter (birth=creation, modify=modification, access=last access, both=all three)" << std::endl;
     std::cout << "  --time-last=<N><unit>          Rolling time window: N units ago to now" << std::endl;
     std::cout << "                                 Units: m=minutes, h=hours, d=days, w=weeks, M=months, y=years" << std::endl;
     std::cout << "                                 Examples: --time-last=3d (last 3 days), --time-last=2h (last 2 hours)" << std::endl;
@@ -550,8 +550,12 @@ bool CliOptions::parseTimeOptions(SearchCliConfig &config)
         config.timeFilter.setTimeField(DFMSEARCH::TimeField::BirthTime);
     } else if (timeFieldStr == "modify") {
         config.timeFilter.setTimeField(DFMSEARCH::TimeField::ModifyTime);
+    } else if (timeFieldStr == "access") {
+        config.timeFilter.setTimeField(DFMSEARCH::TimeField::AccessTime);
+    } else if (timeFieldStr == "both") {
+        config.timeFilter.setTimeField(DFMSEARCH::TimeField::Both);
     } else {
-        std::cerr << "Error: Invalid time field. Use 'birth' or 'modify'" << std::endl;
+        std::cerr << "Error: Invalid time field. Use 'birth', 'modify', 'access' or 'both'" << std::endl;
         return false;
     }
 

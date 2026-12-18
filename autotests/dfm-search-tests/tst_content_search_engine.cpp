@@ -2,7 +2,9 @@
 //
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+#include <QDateTime>
 #include <QDir>
+#include <QFile>
 #include <QTemporaryDir>
 #include <QTest>
 
@@ -13,7 +15,10 @@
 #include <dfm-search/field_names.h>
 #include <dfm-search/ocrtextsearchapi.h>
 #include <dfm-search/searchengine.h>
+#include <dfm-search/searcherror.h>
 #include <dfm-search/textsearchapi.h>
+
+#include "test_file_utils.h"
 
 #include <lucene++/Document.h>
 #include <lucene++/FSDirectory.h>
@@ -24,6 +29,7 @@
 
 using namespace DFMSEARCH;
 using namespace Lucene;
+using namespace dfmsearchtest;
 
 namespace {
 
@@ -158,6 +164,10 @@ private Q_SLOTS:
     void search_ocrBooleanOr_matchesAnyOcrContent();
     void search_ocrFilenameAndContentMixed_requiresBoth();
     void search_ocrMixedAnd_excludesPureFilenameOnlyMatches();
+    void search_contentAccessTimeFilter_postFiltersCandidates();
+    void search_ocrAccessTimeFilter_postFiltersCandidates();
+    void search_contentFilterOnlyWithoutKeyword_isRejected();
+    void search_ocrFilterOnlyWithoutKeyword_isRejected();
 };
 
 void tst_ContentSearchEngine::search_simpleContent_usesTemporaryIndex()
@@ -522,6 +532,158 @@ void tst_ContentSearchEngine::search_ocrMixedAnd_excludesPureFilenameOnlyMatches
     QVERIFY(paths.contains(rootDir + "/invoice-note.png"));
     QVERIFY(paths.contains(rootDir + "/budget-note.png"));
     QVERIFY(paths.contains(rootDir + "/invoice-budget-content.png"));
+}
+
+void tst_ContentSearchEngine::search_contentAccessTimeFilter_postFiltersCandidates()
+{
+    QTemporaryDir tempDir;
+    QVERIFY(tempDir.isValid());
+
+    const QString rootDir = tempDir.path() + "/docs";
+    const QString indexDir = tempDir.path() + "/content-index";
+    QVERIFY(QDir().mkpath(rootDir));
+
+    const QString recentFile = rootDir + "/recent.txt";
+    const QString oldFile = rootDir + "/old.txt";
+    QVERIFY(createFileWithSize(recentFile, 16));
+    QVERIFY(createFileWithSize(oldFile, 16));
+
+    const QDateTime now = QDateTime::currentDateTime();
+    const QDateTime oldTime = now.addDays(-10);
+    const QDateTime recentTime = now.addSecs(-600);
+    QVERIFY(setFileTimes(recentFile, oldTime, recentTime));
+    QVERIFY(setFileTimes(oldFile, recentTime, oldTime));
+
+    createContentIndex(indexDir, {
+                                     { recentFile, "recent.txt", "common invoice text", rootDir },
+                                     { oldFile, "old.txt", "common invoice text", rootDir },
+                             });
+
+    stub_ext::StubExt stub;
+    stub.set_lamda(DFMSEARCH::Global::contentIndexDirectory, [&indexDir]() {
+        return indexDir;
+    });
+
+    SearchOptions options = createBaseOptions(rootDir, indexDir);
+    TimeRangeFilter timeFilter;
+    timeFilter.setTimeField(TimeField::AccessTime)
+            .setRange(now.addSecs(-3600), now.addSecs(3600));
+    options.setTimeRangeFilter(timeFilter);
+
+    std::unique_ptr<SearchEngine> engine(SearchEngine::create(SearchType::Content));
+    engine->setSearchOptions(options);
+
+    const SearchResultExpected expected = engine->searchSync(SearchQuery::createSimpleQuery("common"));
+    QVERIFY(expected.hasValue());
+    QCOMPARE(resultPaths(expected), QStringList { recentFile });
+}
+
+void tst_ContentSearchEngine::search_ocrAccessTimeFilter_postFiltersCandidates()
+{
+    QTemporaryDir tempDir;
+    QVERIFY(tempDir.isValid());
+
+    const QString rootDir = tempDir.path() + "/ocr-docs";
+    const QString indexDir = tempDir.path() + "/ocr-index";
+    QVERIFY(QDir().mkpath(rootDir));
+
+    const QString recentFile = rootDir + "/recent.png";
+    const QString oldFile = rootDir + "/old.png";
+    QVERIFY(createFileWithSize(recentFile, 16));
+    QVERIFY(createFileWithSize(oldFile, 16));
+
+    const QDateTime now = QDateTime::currentDateTime();
+    const QDateTime oldTime = now.addDays(-10);
+    const QDateTime recentTime = now.addSecs(-600);
+    QVERIFY(setFileTimes(recentFile, oldTime, recentTime));
+    QVERIFY(setFileTimes(oldFile, recentTime, oldTime));
+
+    createOcrIndex(indexDir, {
+                                 { recentFile, "recent.png", "common invoice text", rootDir },
+                                 { oldFile, "old.png", "common invoice text", rootDir },
+                         });
+
+    stub_ext::StubExt stub;
+    stub.set_lamda(DFMSEARCH::Global::ocrTextIndexDirectory, [&indexDir]() {
+        return indexDir;
+    });
+
+    SearchOptions options = createBaseOptions(rootDir, indexDir);
+    TimeRangeFilter timeFilter;
+    timeFilter.setTimeField(TimeField::AccessTime)
+            .setRange(now.addSecs(-3600), now.addSecs(3600));
+    options.setTimeRangeFilter(timeFilter);
+
+    std::unique_ptr<SearchEngine> engine(SearchEngine::create(SearchType::Ocr));
+    engine->setSearchOptions(options);
+
+    const SearchResultExpected expected = engine->searchSync(SearchQuery::createSimpleQuery("common"));
+    QVERIFY(expected.hasValue());
+    QCOMPARE(resultPaths(expected), QStringList { recentFile });
+}
+
+void tst_ContentSearchEngine::search_contentFilterOnlyWithoutKeyword_isRejected()
+{
+    QTemporaryDir tempDir;
+    QVERIFY(tempDir.isValid());
+
+    const QString rootDir = tempDir.path() + "/docs";
+    const QString indexDir = tempDir.path() + "/content-index";
+    QVERIFY(QDir().mkpath(rootDir));
+
+    createContentIndex(indexDir, {
+                                     { rootDir + "/large.txt", "large.txt", "common invoice text", rootDir, "N",
+                                       1710000000, 1700000000, 4096 },
+                             });
+
+    stub_ext::StubExt stub;
+    stub.set_lamda(DFMSEARCH::Global::contentIndexDirectory, [&indexDir]() {
+        return indexDir;
+    });
+
+    SearchOptions options = createBaseOptions(rootDir, indexDir);
+    SizeRangeFilter sizeFilter;
+    sizeFilter.setMin(1024);
+    options.setSizeRangeFilter(sizeFilter);
+
+    std::unique_ptr<SearchEngine> engine(SearchEngine::create(SearchType::Content));
+    engine->setSearchOptions(options);
+
+    const SearchResultExpected expected = engine->searchSync(SearchQuery::createSimpleQuery(QString()));
+    QVERIFY(!expected.hasValue());
+    QCOMPARE(expected.error().code().value(), static_cast<int>(ContentSearchErrorCode::KeywordTooShort));
+}
+
+void tst_ContentSearchEngine::search_ocrFilterOnlyWithoutKeyword_isRejected()
+{
+    QTemporaryDir tempDir;
+    QVERIFY(tempDir.isValid());
+
+    const QString rootDir = tempDir.path() + "/ocr-docs";
+    const QString indexDir = tempDir.path() + "/ocr-index";
+    QVERIFY(QDir().mkpath(rootDir));
+
+    createOcrIndex(indexDir, {
+                                 { rootDir + "/large.png", "large.png", "common invoice text", rootDir, "N",
+                                   1710000000, 1700000000, 4096 },
+                         });
+
+    stub_ext::StubExt stub;
+    stub.set_lamda(DFMSEARCH::Global::ocrTextIndexDirectory, [&indexDir]() {
+        return indexDir;
+    });
+
+    SearchOptions options = createBaseOptions(rootDir, indexDir);
+    SizeRangeFilter sizeFilter;
+    sizeFilter.setMin(1024);
+    options.setSizeRangeFilter(sizeFilter);
+
+    std::unique_ptr<SearchEngine> engine(SearchEngine::create(SearchType::Ocr));
+    engine->setSearchOptions(options);
+
+    const SearchResultExpected expected = engine->searchSync(SearchQuery::createSimpleQuery(QString()));
+    QVERIFY(!expected.hasValue());
+    QCOMPARE(expected.error().code().value(), static_cast<int>(OcrTextSearchErrorCode::KeywordTooShort));
 }
 
 QObject *create_tst_ContentSearchEngine()

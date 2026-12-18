@@ -108,6 +108,12 @@ void ActionExtractor::extract(const QString &input, ParsedIntent &intent)
             intent.timeConstraint().setTimeField(TimeField::BirthTime);
         } else if (timeFieldStr == QLatin1String("modify")) {
             intent.timeConstraint().setTimeField(TimeField::ModifyTime);
+        } else if (timeFieldStr == QLatin1String("access")) {
+            intent.timeConstraint().setTimeField(TimeField::AccessTime);
+        } else if (timeFieldStr == QLatin1String("both")) {
+            intent.timeConstraint().setTimeField(TimeField::Both);
+        } else if (timeFieldStr == QLatin1String("birth_or_modify")) {
+            intent.timeConstraint().setTimeField(TimeField::BirthOrModify);
         } else {
             qWarning() << "Unknown action metadata in rule" << ruleIds[i]
                        << ":" << metadata;

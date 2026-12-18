@@ -37,18 +37,7 @@ int snippetOffset(const SearchResult &result)
 QJsonObject timeRangeFilterToJson(const DFMSEARCH::TimeRangeFilter &timeFilter)
 {
     QJsonObject timeFilterInfo;
-    switch (timeFilter.timeField()) {
-    case DFMSEARCH::TimeField::BirthTime:
-        timeFilterInfo["field"] = "birth";
-        break;
-    case DFMSEARCH::TimeField::Both:
-        timeFilterInfo["field"] = "both";
-        break;
-    case DFMSEARCH::TimeField::ModifyTime:
-    case DFMSEARCH::TimeField::Unspecified:
-        timeFilterInfo["field"] = "modify";
-        break;
-    }
+    timeFilterInfo["field"] = timeFieldOutputName(timeFilter.timeField());
     auto [start, end] = timeFilter.resolveTimeRange();
     timeFilterInfo["startTime"] = start.toString(Qt::ISODate);
     timeFilterInfo["endTime"] = end.toString(Qt::ISODate);
@@ -122,14 +111,7 @@ QJsonObject JsonOutput::intentToJson(const DFMSEARCH::ParsedIntent &intent)
         time["kind"] = kindStr;
 
         if (intent.timeConstraint().timeField() != DFMSEARCH::TimeField::Unspecified) {
-            QString fieldStr;
-            switch (intent.timeConstraint().timeField()) {
-            case DFMSEARCH::TimeField::ModifyTime: fieldStr = "modifyTime"; break;
-            case DFMSEARCH::TimeField::BirthTime: fieldStr = "birthTime"; break;
-            case DFMSEARCH::TimeField::Both: fieldStr = "both"; break;
-            default: fieldStr = "unspecified"; break;
-            }
-            time["timeField"] = fieldStr;
+            time["timeField"] = timeFieldOutputName(intent.timeConstraint().timeField());
         }
 
         obj["timeConstraint"] = time;

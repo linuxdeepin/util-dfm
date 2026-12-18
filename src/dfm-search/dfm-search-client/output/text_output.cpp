@@ -75,7 +75,7 @@ void TextOutput::outputSearchStarted()
     // 打印时间范围过滤
     if (m_hasTimeFilter) {
         std::cout << "Time range filter: ";
-        std::cout << (m_timeFilter.timeField() == DFMSEARCH::TimeField::BirthTime ? "birth_time" : "modify_time");
+        std::cout << timeFieldOutputName(m_timeFilter.timeField()).toStdString();
         auto [start, end] = m_timeFilter.resolveTimeRange();
         std::cout << " from " << start.toString("yyyy-MM-dd HH:mm:ss").toStdString()
                   << " to " << end.toString("yyyy-MM-dd HH:mm:ss").toStdString();

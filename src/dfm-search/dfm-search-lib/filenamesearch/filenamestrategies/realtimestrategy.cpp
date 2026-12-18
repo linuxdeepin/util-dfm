@@ -15,6 +15,7 @@
 #include <dfm-search/sizerangefilter.h>
 
 #include "utils/searchutility.h"
+#include "utils/timerangeutils.h"
 
 DFM_SEARCH_BEGIN_NS
 
@@ -39,32 +40,6 @@ bool isPathExcluded(const QString &path, const QStringList &excludedPaths)
             return true;
     }
     return false;
-}
-
-// 时间戳是否落在 [start, end] 范围内，边界含排语义由 filter 决定。
-// 无效边界不参与检查（开放侧）。
-bool timeInRange(const QDateTime &fileTime, const QDateTime &start, const QDateTime &end,
-                 const TimeRangeFilter &filter)
-{
-    if (start.isValid()) {
-        if (filter.includeLower()) {
-            if (fileTime < start) {
-                return false;
-            }
-        } else if (fileTime <= start) {
-            return false;
-        }
-    }
-    if (end.isValid()) {
-        if (filter.includeUpper()) {
-            if (fileTime > end) {
-                return false;
-            }
-        } else if (fileTime >= end) {
-            return false;
-        }
-    }
-    return true;
 }
 
 // 把 fileTypes 分类展开成后缀集合并集，供遍历时现场判定文件归属。
@@ -274,29 +249,14 @@ void FileNameRealTimeStrategy::search(const SearchQuery &query)
                 matches = fileTypeMatcher.matches(info);
             }
 
-            // 时间范围过滤：多个条件取 AND，单个条件内 TimeField::Both 仍是 OR
+            // 时间范围过滤：多个条件取 AND；单条件内 BirthOrModify/Both 为 OR 并集。
+            // AccessTime 与 Both 的访问时间分支按按需读取 QFileInfo::lastRead()。
             if (matches && m_options.hasTimeRangeFilter()) {
-                const QList<TimeRangeFilter> filters = m_options.timeRangeFilters();
-                for (const TimeRangeFilter &filter : filters) {
-                    auto [start, end] = filter.resolveTimeRange();
-                    bool filterMatches = false;
-
-                    if (filter.timeField() == TimeField::Both) {
-                        // Both：birth 或 modify 任一命中即算匹配（对齐 indexed 侧 SHOULD 语义）
-                        filterMatches = timeInRange(info.lastModified(), start, end, filter)
-                                || timeInRange(info.birthTime(), start, end, filter);
-                    } else {
-                        QDateTime fileTime = (filter.timeField() == TimeField::BirthTime)
-                                ? info.birthTime()
-                                : info.lastModified();
-                        filterMatches = timeInRange(fileTime, start, end, filter);
-                    }
-
-                    if (!filterMatches) {
-                        matches = false;
-                        break;
-                    }
-                }
+                matches = TimeRangeUtils::matchesTimeRangeFilters(
+                        m_options.timeRangeFilters(),
+                        [&info]() { return info.birthTime(); },
+                        [&info]() { return info.lastModified(); },
+                        [&info]() { return info.lastRead(); });
             }
 
             // 文件大小范围过滤
