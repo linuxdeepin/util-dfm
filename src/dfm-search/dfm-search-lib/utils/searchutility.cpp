@@ -902,6 +902,35 @@ QStringList extractBooleanKeywords(const SearchQuery &query)
     return keywords;
 }
 
+bool isDirectChildOfSearchPath(const QString &filePath, const QStringList &searchPaths)
+{
+    if (filePath.isEmpty() || searchPaths.isEmpty()) {
+        return false;
+    }
+
+    const QString normalizedFilePath = QDir::cleanPath(filePath);
+    const int separatorIndex = normalizedFilePath.lastIndexOf(QLatin1Char('/'));
+    if (separatorIndex < 0) {
+        return false;
+    }
+
+    QString parentPath = normalizedFilePath.left(separatorIndex);
+    if (parentPath.isEmpty()) {
+        parentPath = QStringLiteral("/");
+    }
+
+    for (const QString &searchPath : searchPaths) {
+        if (searchPath.isEmpty()) {
+            continue;
+        }
+        if (parentPath == QDir::cleanPath(searchPath)) {
+            return true;
+        }
+    }
+
+    return false;
+}
+
 QStringList deepinAnythingFileTypes()
 {
     static const QStringList kTypes { "app", "archive", "audio", "doc", "pic", "video", "dir", "other" };

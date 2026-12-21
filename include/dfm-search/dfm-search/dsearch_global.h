@@ -231,6 +231,13 @@ enum SearchMethod {
 };
 Q_ENUM_NS(SearchMethod)
 
+// Enumeration for the scope of searching
+enum class SearchScope {
+    Recursive,   // Search the search path and all of its subdirectories (default)
+    CurrentFolder   // Search only direct children of each search path
+};
+Q_ENUM_NS(SearchScope)
+
 // Enumeration for time field type
 enum class TimeField {
     Unspecified,    // No specific time field (direct filter falls back to ModifyTime; semantic default uses BirthOrModify)

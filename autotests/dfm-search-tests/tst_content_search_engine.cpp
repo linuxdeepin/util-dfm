@@ -166,6 +166,9 @@ private Q_SLOTS:
     void search_ocrMixedAnd_excludesPureFilenameOnlyMatches();
     void search_contentAccessTimeFilter_postFiltersCandidates();
     void search_ocrAccessTimeFilter_postFiltersCandidates();
+    void search_contentCurrentFolder_filtersNestedEntries();
+    void search_contentCurrentFolder_appliesMaxResultsAfterFiltering();
+    void search_ocrCurrentFolder_filtersNestedEntries();
     void search_contentFilterOnlyWithoutKeyword_isRejected();
     void search_ocrFilterOnlyWithoutKeyword_isRejected();
 };
@@ -620,6 +623,103 @@ void tst_ContentSearchEngine::search_ocrAccessTimeFilter_postFiltersCandidates()
     const SearchResultExpected expected = engine->searchSync(SearchQuery::createSimpleQuery("common"));
     QVERIFY(expected.hasValue());
     QCOMPARE(resultPaths(expected), QStringList { recentFile });
+}
+
+void tst_ContentSearchEngine::search_contentCurrentFolder_filtersNestedEntries()
+{
+    QTemporaryDir tempDir;
+    QVERIFY(tempDir.isValid());
+
+    const QString rootDir = tempDir.path() + "/docs";
+    const QString subDir = rootDir + "/sub";
+    const QString indexDir = tempDir.path() + "/content-index";
+    QVERIFY(QDir().mkpath(subDir));
+
+    createContentIndex(indexDir, {
+                                     { rootDir + "/direct.txt", "direct.txt", "common invoice direct", rootDir },
+                                     { subDir + "/nested.txt", "nested.txt", "common invoice nested", rootDir },
+                             });
+
+    stub_ext::StubExt stub;
+    stub.set_lamda(DFMSEARCH::Global::contentIndexDirectory, [&indexDir]() {
+        return indexDir;
+    });
+
+    SearchOptions options = createBaseOptions(rootDir, indexDir);
+    options.setSearchScope(SearchScope::CurrentFolder);
+
+    std::unique_ptr<SearchEngine> engine(SearchEngine::create(SearchType::Content));
+    engine->setSearchOptions(options);
+
+    const SearchResultExpected expected = engine->searchSync(SearchQuery::createSimpleQuery("common"));
+    QVERIFY(expected.hasValue());
+    QCOMPARE(resultPaths(expected), QStringList { rootDir + "/direct.txt" });
+}
+
+void tst_ContentSearchEngine::search_contentCurrentFolder_appliesMaxResultsAfterFiltering()
+{
+    QTemporaryDir tempDir;
+    QVERIFY(tempDir.isValid());
+
+    const QString rootDir = tempDir.path() + "/docs";
+    const QString subDir = rootDir + "/sub";
+    const QString indexDir = tempDir.path() + "/content-index";
+    QVERIFY(QDir().mkpath(subDir));
+
+    // 深层文档命中次数更多且排在前面，确保先截断会优先命中它们
+    createContentIndex(indexDir, {
+                                     { subDir + "/deep-one.txt", "deep-one.txt", "common common common common", rootDir },
+                                     { subDir + "/deep-two.txt", "deep-two.txt", "common common common common", rootDir },
+                                     { rootDir + "/direct.txt", "direct.txt", "common invoice", rootDir },
+                             });
+
+    stub_ext::StubExt stub;
+    stub.set_lamda(DFMSEARCH::Global::contentIndexDirectory, [&indexDir]() {
+        return indexDir;
+    });
+
+    SearchOptions options = createBaseOptions(rootDir, indexDir);
+    options.setMaxResults(1);
+    options.setSearchScope(SearchScope::CurrentFolder);
+
+    std::unique_ptr<SearchEngine> engine(SearchEngine::create(SearchType::Content));
+    engine->setSearchOptions(options);
+
+    const SearchResultExpected expected = engine->searchSync(SearchQuery::createSimpleQuery("common"));
+    QVERIFY(expected.hasValue());
+    QCOMPARE(resultPaths(expected), QStringList { rootDir + "/direct.txt" });
+}
+
+void tst_ContentSearchEngine::search_ocrCurrentFolder_filtersNestedEntries()
+{
+    QTemporaryDir tempDir;
+    QVERIFY(tempDir.isValid());
+
+    const QString rootDir = tempDir.path() + "/ocr-docs";
+    const QString subDir = rootDir + "/sub";
+    const QString indexDir = tempDir.path() + "/ocr-index";
+    QVERIFY(QDir().mkpath(subDir));
+
+    createOcrIndex(indexDir, {
+                                 { rootDir + "/direct.png", "direct.png", "common invoice direct", rootDir },
+                                 { subDir + "/nested.png", "nested.png", "common invoice nested", rootDir },
+                         });
+
+    stub_ext::StubExt stub;
+    stub.set_lamda(DFMSEARCH::Global::ocrTextIndexDirectory, [&indexDir]() {
+        return indexDir;
+    });
+
+    SearchOptions options = createBaseOptions(rootDir, indexDir);
+    options.setMaxResults(1);
+    options.setSearchScope(SearchScope::CurrentFolder);
+
+    std::unique_ptr<SearchEngine> engine(SearchEngine::create(SearchType::Ocr));
+    engine->setSearchOptions(options);
+
+    const SearchResultExpected expected = engine->searchSync(SearchQuery::createSimpleQuery("common"));
+    QVERIFY(expected.hasValue());
+    QCOMPARE(resultPaths(expected), QStringList { rootDir + "/direct.png" });
 }
 
 void tst_ContentSearchEngine::search_contentFilterOnlyWithoutKeyword_isRejected()

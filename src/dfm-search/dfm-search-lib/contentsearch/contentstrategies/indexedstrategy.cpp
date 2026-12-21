@@ -23,6 +23,7 @@
 #include "utils/contenthighlighter.h"
 #include "utils/lucenequeryutils.h"
 #include "utils/lucene_cancellation_compat.h"
+#include "utils/searchutility.h"
 #include "utils/timerangeutils.h"
 
 using namespace Lucene;
@@ -348,6 +349,8 @@ void ContentIndexedStrategy::processSearchResults(const Lucene::IndexSearcherPtr
     bool enableRetrieval = optAPI.isFullTextRetrievalEnabled();
     bool detailedResults = m_options.detailedResultsEnabled();
     const bool needsTimePostFilter = TimeRangeUtils::hasAccessTimePostFilter(m_options.timeRangeFilters());
+    const bool needsScopePostFilter = m_options.searchScope() == SearchScope::CurrentFolder;
+    const QStringList scopeSearchPaths = needsScopePostFilter ? m_options.searchPaths() : QStringList();
     const int32_t resultLimit = m_options.maxResults() > 0 ? m_options.maxResults() : 0;
 
     // Build field selector to avoid loading the large 'contents' field when not needed.
@@ -420,6 +423,11 @@ void ContentIndexedStrategy::processSearchResults(const Lucene::IndexSearcherPtr
             }
 
             const QString filePath = QString::fromStdWString(pathField);
+            if (needsScopePostFilter
+                && !SearchUtility::isDirectChildOfSearchPath(filePath, scopeSearchPaths)) {
+                continue;
+            }
+
             if (needsTimePostFilter) {
                 const qint64 birthTimeSecs = parseTimestampField(doc, LuceneFieldNames::Content::kBirthTime);
                 const qint64 modifyTimeSecs = parseTimestampField(doc, LuceneFieldNames::Content::kModifyTime);
@@ -575,7 +583,8 @@ void ContentIndexedStrategy::performContentSearch(const SearchQuery &query)
         searchTimer.start();
 
         int32_t maxResults = m_options.maxResults() > 0 ? m_options.maxResults() : reader->numDocs();
-        if (TimeRangeUtils::hasAccessTimePostFilter(m_options.timeRangeFilters())) {
+        if (TimeRangeUtils::hasAccessTimePostFilter(m_options.timeRangeFilters())
+            || m_options.searchScope() == SearchScope::CurrentFolder) {
             // Filtering must happen before the maxResults cut, so collect all candidates.
             maxResults = reader->numDocs();
         }
