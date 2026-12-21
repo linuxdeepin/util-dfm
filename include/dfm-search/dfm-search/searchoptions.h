@@ -65,6 +65,23 @@ public:
     void setSearchMethod(SearchMethod method);
 
     /**
+     * @brief Get the search scope
+     *
+     * Returns SearchScope::Recursive by default, meaning the search path and
+     * all of its subdirectories are searched.
+     */
+    SearchScope searchScope() const;
+
+    /**
+     * @brief Set the search scope
+     *
+     * SearchScope::CurrentFolder restricts results to direct children of
+     * each search path. Subdirectory entries themselves may match, but their
+     * contents are not searched.
+     */
+    void setSearchScope(SearchScope scope);
+
+    /**
      * @brief Check if case sensitivity is enabled
      */
     bool caseSensitive() const;

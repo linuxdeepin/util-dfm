@@ -119,6 +119,7 @@ void FileNameRealTimeStrategy::search(const SearchQuery &query)
     const QStringList excludedPaths = m_options.searchExcludedPaths();
     const bool caseSensitive = m_options.caseSensitive();
     const bool includeHidden = m_options.includeHidden();
+    const bool recursive = m_options.searchScope() != SearchScope::CurrentFolder;
     const int maxResults = m_options.maxResults() > 0 ? m_options.maxResults() : INT_MAX;
 
     // 获取文件类型过滤
@@ -208,7 +209,7 @@ void FileNameRealTimeStrategy::search(const SearchQuery &query)
 
             // 将子目录添加到栈中以便后续处理
             // 符号链接目录不递归进入（防止循环），但其名称仍参与匹配
-            if (info.isDir() && !info.isSymLink()) {
+            if (recursive && info.isDir() && !info.isSymLink()) {
                 directoryStack.push(info.filePath());
             }
 

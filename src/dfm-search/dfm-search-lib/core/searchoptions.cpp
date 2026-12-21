@@ -12,6 +12,7 @@ DFM_SEARCH_BEGIN_NS
 
 SearchOptionsData::SearchOptionsData()
     : method(SearchMethod::Indexed),
+      scope(SearchScope::Recursive),
       caseSensitive(false),
       searchPath(QDir::homePath()),
       includeHidden(false),
@@ -65,6 +66,16 @@ SearchMethod SearchOptions::method() const
 void SearchOptions::setSearchMethod(SearchMethod method)
 {
     d->method = method;
+}
+
+SearchScope SearchOptions::searchScope() const
+{
+    return d->scope;
+}
+
+void SearchOptions::setSearchScope(SearchScope scope)
+{
+    d->scope = scope;
 }
 
 bool SearchOptions::caseSensitive() const

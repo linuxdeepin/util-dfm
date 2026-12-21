@@ -76,6 +76,18 @@ namespace SearchUtility {
 QStringList extractBooleanKeywords(const SearchQuery &query);
 
 /**
+ * @brief Check whether filePath is a direct child of any of the search paths
+ *
+ * Compares the parent directory of filePath with each normalized search path.
+ * Only immediate children match; deeper descendants and unrelated paths do not.
+ *
+ * @param filePath The file or directory path to check
+ * @param searchPaths The search root paths
+ * @return true if filePath's parent is one of searchPaths
+ */
+bool isDirectChildOfSearchPath(const QString &filePath, const QStringList &searchPaths);
+
+/**
  * @brief Parse a DConfig QVariant value into a QStringList
  *
  * DConfig values may arrive as a semicolon-separated string or as a JSON array

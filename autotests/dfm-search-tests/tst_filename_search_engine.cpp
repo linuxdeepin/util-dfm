@@ -186,6 +186,9 @@ private Q_SLOTS:
     void search_indexed_accessTimeFilter_postFiltersCandidates();
     void search_indexed_bothIncludesAccessTime_butBirthOrModifyDoesNot();
     void search_indexed_accessTimeFilter_appliesMaxResultsAfterFiltering();
+    void search_indexed_currentFolder_filtersNestedEntries();
+    void search_indexed_currentFolder_multiSearchPaths();
+    void search_indexed_currentFolder_appliesMaxResultsAfterFiltering();
     void search_pinyinAndAcronym_queriesMatchIndexedFields();
     void search_detailedResults_populatesExtendedAttributes();
     void search_emptyKeywordWithoutFilters_returnsValidationError();
@@ -199,6 +202,8 @@ private Q_SLOTS:
     void realtime_fileTypeOther_matchesOnlyUnknownCategories();
     void realtime_fileTypeOther_combinedWithConcreteType();
     void realtime_multiSearchPaths_areAllTraversed();
+    void realtime_currentFolder_filtersNestedEntries();
+    void realtime_currentFolder_multiSearchPaths();
     void realtime_timeFilterBirthOrModify_matchesBirthOrModifyTime();
     void realtime_accessTimeFilter_andBothIncludeAccessTime();
     void realtime_multipleTimeFilters_requireBoth();
@@ -1653,6 +1658,173 @@ void tst_FileNameSearchEngine::realtime_multipleTimeFilters_requireBoth()
     const SearchResultExpected expected = engine->searchSync(SearchQuery::createSimpleQuery(".txt"));
     QVERIFY(expected.hasValue());
     QCOMPARE(resultPaths(expected), QStringList { currentFile });
+}
+
+void tst_FileNameSearchEngine::search_indexed_currentFolder_filtersNestedEntries()
+{
+    QTemporaryDir tempDir;
+    QVERIFY(tempDir.isValid());
+
+    const QString rootDir = tempDir.path() + "/docs";
+    const QString subDir = rootDir + "/sub";
+    const QString indexDir = tempDir.path() + "/filename-index";
+    QVERIFY(QDir().mkpath(subDir));
+
+    createFileNameIndex(indexDir, {
+                                      { rootDir + "/direct-hit.txt", "direct-hit.txt", "doc", "txt" },
+                                      { subDir + "/nested-hit.txt", "nested-hit.txt", "doc", "txt" },
+                              });
+
+    stub_ext::StubExt stub;
+    stub.set_lamda(DFMSEARCH::Global::fileNameIndexDirectory, [&indexDir]() {
+        return indexDir;
+    });
+
+    SearchOptions options = createBaseOptions(rootDir);
+    options.setSearchScope(SearchScope::CurrentFolder);
+
+    std::unique_ptr<SearchEngine> engine(SearchEngine::create(SearchType::FileName));
+    engine->setSearchOptions(options);
+
+    const SearchResultExpected expected = engine->searchSync(SearchQuery::createSimpleQuery("hit"));
+    QVERIFY(expected.hasValue());
+    QCOMPARE(resultPaths(expected), QStringList { rootDir + "/direct-hit.txt" });
+}
+
+void tst_FileNameSearchEngine::search_indexed_currentFolder_multiSearchPaths()
+{
+    QTemporaryDir tempDir;
+    QVERIFY(tempDir.isValid());
+
+    const QString rootOne = tempDir.path() + "/one";
+    const QString subOne = rootOne + "/sub";
+    const QString rootTwo = tempDir.path() + "/two";
+    const QString indexDir = tempDir.path() + "/filename-index";
+    QVERIFY(QDir().mkpath(subOne));
+    QVERIFY(QDir().mkpath(rootTwo));
+
+    createFileNameIndex(indexDir, {
+                                      { rootOne + "/direct.txt", "direct.txt", "doc", "txt" },
+                                      { subOne + "/nested.txt", "nested.txt", "doc", "txt" },
+                                      { rootTwo + "/other.txt", "other.txt", "doc", "txt" },
+                              });
+
+    stub_ext::StubExt stub;
+    stub.set_lamda(DFMSEARCH::Global::fileNameIndexDirectory, [&indexDir]() {
+        return indexDir;
+    });
+
+    SearchOptions options = createBaseOptions(rootOne);
+    options.setSearchPaths({ rootOne + "/", rootTwo });
+    options.setSearchScope(SearchScope::CurrentFolder);
+
+    std::unique_ptr<SearchEngine> engine(SearchEngine::create(SearchType::FileName));
+    engine->setSearchOptions(options);
+
+    const SearchResultExpected expected = engine->searchSync(SearchQuery::createSimpleQuery("txt"));
+    QVERIFY(expected.hasValue());
+
+    QStringList paths = resultPaths(expected);
+    std::sort(paths.begin(), paths.end());
+    QStringList expectedPaths { rootOne + "/direct.txt", rootTwo + "/other.txt" };
+    std::sort(expectedPaths.begin(), expectedPaths.end());
+    QCOMPARE(paths, expectedPaths);
+}
+
+void tst_FileNameSearchEngine::search_indexed_currentFolder_appliesMaxResultsAfterFiltering()
+{
+    QTemporaryDir tempDir;
+    QVERIFY(tempDir.isValid());
+
+    const QString rootDir = tempDir.path() + "/docs";
+    const QString subDir = rootDir + "/sub";
+    const QString indexDir = tempDir.path() + "/filename-index";
+    QVERIFY(QDir().mkpath(subDir));
+
+    // 深层命中放在前面且匹配次数更多，确保先截断会优先命中它们
+    createFileNameIndex(indexDir, {
+                                      { subDir + "/deep-txt-txt-txt.txt", "deep-txt-txt-txt.txt", "doc", "txt" },
+                                      { subDir + "/deep-two-txt-txt.txt", "deep-two-txt-txt.txt", "doc", "txt" },
+                                      { rootDir + "/direct.txt", "direct.txt", "doc", "txt" },
+                              });
+
+    stub_ext::StubExt stub;
+    stub.set_lamda(DFMSEARCH::Global::fileNameIndexDirectory, [&indexDir]() {
+        return indexDir;
+    });
+
+    SearchOptions options = createBaseOptions(rootDir);
+    options.setMaxResults(1);
+    options.setSearchScope(SearchScope::CurrentFolder);
+
+    std::unique_ptr<SearchEngine> engine(SearchEngine::create(SearchType::FileName));
+    engine->setSearchOptions(options);
+
+    const SearchResultExpected expected = engine->searchSync(SearchQuery::createSimpleQuery("txt"));
+    QVERIFY(expected.hasValue());
+    QCOMPARE(resultPaths(expected), QStringList { rootDir + "/direct.txt" });
+}
+
+void tst_FileNameSearchEngine::realtime_currentFolder_filtersNestedEntries()
+{
+    QTemporaryDir tempDir;
+    QVERIFY(tempDir.isValid());
+
+    const QString rootDir = tempDir.path() + "/docs";
+    const QString subDir = rootDir + "/sub";
+    const QString reportFolder = rootDir + "/report-folder";
+    QVERIFY(QDir().mkpath(subDir));
+    QVERIFY(QDir().mkpath(reportFolder));
+    QVERIFY(createFileWithSize(rootDir + "/direct-report.txt", 8));
+    QVERIFY(createFileWithSize(subDir + "/nested-report.txt", 8));
+    QVERIFY(createFileWithSize(reportFolder + "/report-nested.txt", 8));
+
+    SearchOptions options = createRealtimeOptions(rootDir);
+    options.setSearchScope(SearchScope::CurrentFolder);
+
+    std::unique_ptr<SearchEngine> engine(SearchEngine::create(SearchType::FileName));
+    engine->setSearchOptions(options);
+
+    const SearchResultExpected expected = engine->searchSync(SearchQuery::createSimpleQuery("report"));
+    QVERIFY(expected.hasValue());
+
+    const QStringList paths = resultPaths(expected);
+    QCOMPARE(paths.size(), 2);
+    QVERIFY(paths.contains(rootDir + "/direct-report.txt"));
+    QVERIFY(paths.contains(reportFolder));
+    QVERIFY(!paths.contains(subDir + "/nested-report.txt"));
+    QVERIFY(!paths.contains(reportFolder + "/report-nested.txt"));
+}
+
+void tst_FileNameSearchEngine::realtime_currentFolder_multiSearchPaths()
+{
+    QTemporaryDir tempDir;
+    QVERIFY(tempDir.isValid());
+
+    const QString dirOne = tempDir.path() + "/one";
+    const QString subDir = dirOne + "/sub";
+    const QString dirTwo = tempDir.path() + "/two";
+    QVERIFY(QDir().mkpath(subDir));
+    QVERIFY(QDir().mkpath(dirTwo));
+    QVERIFY(createFileWithSize(dirOne + "/a.txt", 10));
+    QVERIFY(createFileWithSize(subDir + "/nested-a.txt", 10));
+    QVERIFY(createFileWithSize(dirTwo + "/b.txt", 10));
+
+    SearchOptions options = createRealtimeOptions(dirOne);
+    options.setSearchPaths({ dirOne, dirTwo });
+    options.setSearchScope(SearchScope::CurrentFolder);
+
+    std::unique_ptr<SearchEngine> engine(SearchEngine::create(SearchType::FileName));
+    engine->setSearchOptions(options);
+
+    const SearchResultExpected expected = engine->searchSync(SearchQuery::createSimpleQuery("txt"));
+    QVERIFY(expected.hasValue());
+
+    const QStringList paths = resultPaths(expected);
+    QCOMPARE(paths.size(), 2);
+    QVERIFY(paths.contains(dirOne + "/a.txt"));
+    QVERIFY(paths.contains(dirTwo + "/b.txt"));
+    QVERIFY(!paths.contains(subDir + "/nested-a.txt"));
 }
 
 void tst_FileNameSearchEngine::parity_indexedAndRealtime_returnSameResults()

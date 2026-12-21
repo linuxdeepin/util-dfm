@@ -433,9 +433,11 @@ void FileNameIndexedStrategy::executeIndexQuery(const IndexQuery &query)
 
     // 执行搜索
     const bool needsTimePostFilter = TimeRangeUtils::hasAccessTimePostFilter(m_options.timeRangeFilters());
+    const bool needsScopePostFilter = m_options.searchScope() == SearchScope::CurrentFolder;
+    const QStringList scopeSearchPaths = needsScopePostFilter ? m_options.searchPaths() : QStringList();
     const int32_t resultLimit = m_options.maxResults() > 0 ? m_options.maxResults() : 0;
     int32_t maxResults = resultLimit > 0 ? resultLimit : reader->numDocs();
-    if (needsTimePostFilter) {
+    if (needsTimePostFilter || needsScopePostFilter) {
         // Filtering must happen before the maxResults cut, so collect all candidates.
         maxResults = reader->numDocs();
     }
@@ -490,6 +492,11 @@ void FileNameIndexedStrategy::executeIndexQuery(const IndexQuery &query)
             QString path = QString::fromStdWString(doc->get(LuceneFieldNames::FileName::kFullPath));
 
             // Path filtering, excluded paths, hidden file — handled at query layer
+
+            if (needsScopePostFilter
+                && !SearchUtility::isDirectChildOfSearchPath(path, scopeSearchPaths)) {
+                continue;
+            }
 
             if (needsTimePostFilter) {
                 const qint64 birthTimeSecs = parseTimestampField(doc, LuceneFieldNames::FileName::kBirthTime);

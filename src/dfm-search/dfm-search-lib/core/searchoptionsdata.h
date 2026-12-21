@@ -30,6 +30,7 @@ public:
 
     // Public data fields
     SearchMethod method;   ///< The search method to use
+    SearchScope scope;   ///< The search scope (whole subtree or current folder only)
     bool caseSensitive;   ///< Whether search is case sensitive
     QString searchPath;   ///< The path to search in
     QStringList searchPathsList;   ///< Multiple search paths
