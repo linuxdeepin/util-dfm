@@ -151,6 +151,17 @@ void ParsedIntent::setSearchTarget(SearchTarget target)
     d->searchTarget = target;
 }
 
+// entryKind
+SearchEntryKind ParsedIntent::entryKind() const
+{
+    return d->entryKind;
+}
+
+void ParsedIntent::setEntryKind(SearchEntryKind kind)
+{
+    d->entryKind = kind;
+}
+
 // consumedSpans
 const QList<MatchSpan> &ParsedIntent::consumedSpans() const
 {

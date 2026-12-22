@@ -63,9 +63,19 @@ private:
     /**
      * @brief 按扩展名过滤。
      * SearchOptions.fileExtensions 为小写后缀列表（如 ["pdf", "docx"]）。
-     * 空列表时不过滤。
+     * 空列表时不过滤。扩展名过滤只匹配文件，除非 allowDirectories=true
+     * （显式目录目标）。
      */
-    QList<RecentItem> filterByExtensions(const QList<RecentItem> &items, const QStringList &extensions) const;
+    QList<RecentItem> filterByExtensions(const QList<RecentItem> &items,
+                                         const QStringList &extensions,
+                                         bool allowDirectories) const;
+
+    /**
+     * @brief 按条目类型过滤（仅文件 / 仅目录）。
+     * SearchEntryKind::Any 时不过滤。
+     */
+    QList<RecentItem> filterByEntryKind(const QList<RecentItem> &items,
+                                        SearchEntryKind kind) const;
 
     /**
      * @brief 按 TimeRangeFilter 过滤 modified 时间戳。

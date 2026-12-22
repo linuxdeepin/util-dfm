@@ -27,6 +27,7 @@ public:
     bool recentOnly = false;   // true = search recently-used files (DBus RecentManager)
     QStringList keywords;
     SearchTarget searchTarget = SearchTarget::All;
+    SearchEntryKind entryKind = SearchEntryKind::Any;
     QList<MatchSpan> consumedSpans;
 };
 

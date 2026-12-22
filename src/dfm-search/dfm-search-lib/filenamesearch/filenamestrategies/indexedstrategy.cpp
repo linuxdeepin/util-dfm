@@ -261,12 +261,13 @@ void FileNameIndexedStrategy::performIndexSearch(const SearchQuery &query, const
     QStringList fileExtensions = api.fileExtensions();
     bool pinyinEnabled = api.pinyinEnabled();
     bool pinyinAcronymEnabled = api.pinyinAcronymEnabled();
+    const SearchEntryKind entryKind = api.entryKind();
 
     // 1. 确定搜索类型
     SearchType searchType = determineSearchType(query, pinyinEnabled, pinyinAcronymEnabled, fileTypes, fileExtensions);
 
     // 2. 构建查询
-    IndexQuery indexQuery = buildIndexQuery(query, searchType, caseSensitive, pinyinEnabled, pinyinAcronymEnabled, fileTypes, fileExtensions);
+    IndexQuery indexQuery = buildIndexQuery(query, searchType, caseSensitive, pinyinEnabled, pinyinAcronymEnabled, fileTypes, fileExtensions, entryKind);
 
     // 3. 执行查询并处理结果
     executeIndexQuery(indexQuery);
@@ -341,7 +342,8 @@ FileNameIndexedStrategy::IndexQuery FileNameIndexedStrategy::buildIndexQuery(
         bool pinyinEnabled,
         bool pinyinAcronymEnabled,
         const QStringList &fileTypes,
-        const QStringList &fileExtensions)
+        const QStringList &fileExtensions,
+        SearchEntryKind entryKind)
 {
     IndexQuery result;
     result.type = searchType;
@@ -350,6 +352,7 @@ FileNameIndexedStrategy::IndexQuery FileNameIndexedStrategy::buildIndexQuery(
     result.fileExtensions = fileExtensions;
     result.usePinyin = pinyinEnabled;   // 设置拼音搜索标志
     result.usePinyinAcronym = pinyinAcronymEnabled;   // 设置拼音首字母搜索标志
+    result.entryKind = entryKind;
 
     switch (searchType) {
     case SearchType::Simple:
@@ -706,6 +709,35 @@ Lucene::QueryPtr FileNameIndexedStrategy::buildLuceneQuery(const IndexQuery &que
             }
         }
         break;
+    }
+
+    // Entry kind + extension-filter directory policy:
+    // - DirectoriesOnly requires kFileType=dir.
+    // - FilesOnly always excludes directories.
+    // - An extension filter excludes directories by default unless the caller
+    //   explicitly requested the "dir" file type (or DirectoriesOnly).
+    const bool hasFileExtFilter = query.combineWithFileExt && !query.fileExtensions.isEmpty();
+    const bool directoryRequestedByType = SearchUtility::containsDirectoryFileType(query.fileTypes);
+    const bool excludeDirectories = query.entryKind == SearchEntryKind::FilesOnly
+            || (query.entryKind == SearchEntryKind::Any && hasFileExtFilter && !directoryRequestedByType);
+
+    auto buildDirectoryTypeQuery = []() -> QueryPtr {
+        return newLucene<TermQuery>(
+                newLucene<Term>(LuceneFieldNames::FileName::kFileType,
+                                StringUtils::toUnicode("dir")));
+    };
+
+    if (query.entryKind == SearchEntryKind::DirectoriesOnly) {
+        finalQuery->add(buildDirectoryTypeQuery(), BooleanClause::MUST);
+        hasValidQuery = true;
+    }
+
+    if (excludeDirectories) {
+        if (!hasValidQuery) {
+            finalQuery->add(newLucene<MatchAllDocsQuery>(), BooleanClause::MUST);
+            hasValidQuery = true;
+        }
+        finalQuery->add(buildDirectoryTypeQuery(), BooleanClause::MUST_NOT);
     }
 
     // hiddenOnly 本身就是有效主查询条件，不依赖其他 keyword/type/ext。

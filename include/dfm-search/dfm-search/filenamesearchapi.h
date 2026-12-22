@@ -85,6 +85,23 @@ public:
      */
     QStringList fileExtensions() const;
 
+    /**
+     * @brief Restrict results to files or directories
+     * @param kind Any (default), FilesOnly, or DirectoriesOnly
+     *
+     * Setting FilesOnly excludes directory entries from results.
+     * Setting DirectoriesOnly returns only directory entries.
+     * A file extension filter excludes directories unless the caller
+     * explicitly requests the "dir" file type or DirectoriesOnly.
+     */
+    void setEntryKind(SearchEntryKind kind);
+
+    /**
+     * @brief Get the current result entry kind filter
+     * @return Entry kind filter (Any by default)
+     */
+    SearchEntryKind entryKind() const;
+
 private:
     SearchOptions &m_options;
 };

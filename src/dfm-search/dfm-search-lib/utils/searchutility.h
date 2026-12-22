@@ -106,6 +106,13 @@ std::optional<QStringList> parseVariantToStringList(const QVariant &value);
 QStringList deepinAnythingFileTypes();
 
 /**
+ * @brief Check whether a file type list explicitly requests directories
+ * @param fileTypes File type names (case-insensitive, surrounding whitespace ignored)
+ * @return true if "dir" is present
+ */
+bool containsDirectoryFileType(const QStringList &fileTypes);
+
+/**
  * @brief Get document file extensions for semantic search routing
  *
  * Loads from dconfig `org.deepin.anything` key `doc_file_suffix`.

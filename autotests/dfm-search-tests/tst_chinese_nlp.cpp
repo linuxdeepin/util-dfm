@@ -260,6 +260,7 @@ private Q_SLOTS:
     void target_filenameConsumed();
     void target_folderConsumed();
     void target_directoryConsumed();
+    void target_entryKindSemantics();
 
     // Noise + unconsumed text tests
     void noise_action_words();
@@ -752,6 +753,46 @@ void tst_ChineseNLP::target_directoryConsumed()
         }
     }
     QVERIFY2(matched, "target_folder should produce a consumed span for 目录");
+}
+
+void tst_ChineseNLP::target_entryKindSemantics()
+{
+    // 文件夹：只应保留 target_folder span，不得被“文件”子串再次消费成 file_generic
+    ParsedIntent folderIntent;
+    m_parser->parse(QStringLiteral("最近一个月的文件夹"), folderIntent);
+    QCOMPARE(folderIntent.entryKind(), SearchEntryKind::DirectoriesOnly);
+
+    int folderSpans = 0;
+    int genericFileSpans = 0;
+    for (const MatchSpan &span : folderIntent.consumedSpans()) {
+        if (span.ruleId() == QLatin1String("target_folder")) {
+            ++folderSpans;
+        } else if (span.ruleId() == QLatin1String("target_file_generic")) {
+            ++genericFileSpans;
+        }
+    }
+    QCOMPARE(folderSpans, 1);
+    QCOMPARE(genericFileSpans, 0);
+
+    // 文件：仅文件目标
+    ParsedIntent fileIntent;
+    m_parser->parse(QStringLiteral("最近一个月的文件"), fileIntent);
+    QCOMPARE(fileIntent.entryKind(), SearchEntryKind::FilesOnly);
+
+    // 文件名：不是目录目标，也不应因包含“文件”而变成 FilesOnly
+    ParsedIntent filenameIntent;
+    m_parser->parse(QStringLiteral("文件名"), filenameIntent);
+    QCOMPARE(filenameIntent.entryKind(), SearchEntryKind::Any);
+
+    // 表格：只有扩展名过滤，不限制条目类型（目录由扩展名过滤层统一排除）
+    ParsedIntent tableIntent;
+    m_parser->parse(QStringLiteral("最近一个月的表格"), tableIntent);
+    QCOMPARE(tableIntent.entryKind(), SearchEntryKind::Any);
+
+    // “视频目录”已被位置规则整体消费，其中的“目录”不应把结果收窄为仅目录
+    ParsedIntent videoDirIntent;
+    m_parser->parse(QStringLiteral("视频目录"), videoDirIntent);
+    QCOMPARE(videoDirIntent.entryKind(), SearchEntryKind::Any);
 }
 
 // ===== Noise + Unconsumed Text Tests =====

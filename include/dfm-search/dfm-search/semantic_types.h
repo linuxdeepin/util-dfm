@@ -213,6 +213,10 @@ public:
     SearchTarget searchTarget() const;
     void setSearchTarget(SearchTarget target);
 
+    // entryKind — filesystem entry restriction derived from target nouns (文件/文件夹)
+    SearchEntryKind entryKind() const;
+    void setEntryKind(SearchEntryKind kind);
+
     // consumedSpans
     const QList<MatchSpan> &consumedSpans() const;
     QList<MatchSpan> &consumedSpans();

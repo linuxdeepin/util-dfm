@@ -176,6 +176,8 @@ private Q_SLOTS:
     void search_wildcard_matchesByPattern();
     void search_fileTypeFilterOnly_returnsAllMatchingTypes();
     void search_extensionFilterOnly_returnsAllMatchingSuffixes();
+    void search_extensionFilter_withDirType_keepsMatchingDirectory();
+    void search_entryKindFilter_restrictsFilesAndDirectories();
     void search_sizeFilterOnly_returnsMatchingFiles();
     void search_keywordAndTypeFilter_requiresBoth();
     void search_keywordAndExtensionFilter_requiresBoth();
@@ -196,6 +198,8 @@ private Q_SLOTS:
     void realtime_simpleKeyword_matchesFilesystemEntries();
     void realtime_booleanAndOr_andWildcard_queriesWork();
     void realtime_extensionFilters_areApplied();
+    void realtime_extensionFilter_withDirType_returnsMatchingDirectory();
+    void realtime_entryKindFilter_restrictsFilesAndDirectories();
     void realtime_extensionFilters_caseInsensitive();
     void realtime_fileTypeFilters_areApplied();
     void realtime_fileTypeDir_returnsDirectories();
@@ -428,6 +432,8 @@ void tst_FileNameSearchEngine::search_extensionFilterOnly_returnsAllMatchingSuff
                                       { rootDir + "/one.txt", "one.txt", "doc", "txt" },
                                       { rootDir + "/two.TXT", "two.TXT", "doc", "txt" },
                                       { rootDir + "/three.md", "three.md", "doc", "md" },
+                                      // 目录名后缀恰好也是 txt，必须被扩展名过滤排除
+                                      { rootDir + "/folder.txt", "folder.txt", "dir", "txt" },
                               });
 
     stub_ext::StubExt stub;
@@ -449,6 +455,79 @@ void tst_FileNameSearchEngine::search_extensionFilterOnly_returnsAllMatchingSuff
     QCOMPARE(paths.size(), 2);
     QVERIFY(paths.contains(rootDir + "/one.txt"));
     QVERIFY(paths.contains(rootDir + "/two.TXT"));
+    QVERIFY(!paths.contains(rootDir + "/folder.txt"));
+}
+
+void tst_FileNameSearchEngine::search_extensionFilter_withDirType_keepsMatchingDirectory()
+{
+    QTemporaryDir tempDir;
+    QVERIFY(tempDir.isValid());
+
+    const QString rootDir = tempDir.path() + "/docs";
+    const QString indexDir = tempDir.path() + "/filename-index";
+    QVERIFY(QDir().mkpath(rootDir));
+
+    createFileNameIndex(indexDir, {
+                                      { rootDir + "/folder.pdf", "folder.pdf", "dir", "pdf" },
+                                      { rootDir + "/real.pdf", "real.pdf", "doc", "pdf" },
+                              });
+
+    stub_ext::StubExt stub;
+    stub.set_lamda(DFMSEARCH::Global::fileNameIndexDirectory, [&indexDir]() {
+        return indexDir;
+    });
+
+    SearchOptions options = createBaseOptions(rootDir);
+    FileNameOptionsAPI api(options);
+    api.setFileExtensions({ "pdf" });
+    api.setFileTypes({ "dir" });   // 显式请求目录时，扩展名过滤仍可匹配目录
+
+    std::unique_ptr<SearchEngine> engine(SearchEngine::create(SearchType::FileName));
+    engine->setSearchOptions(options);
+
+    const SearchResultExpected expected = engine->searchSync(SearchQuery::createSimpleQuery(QString()));
+    QVERIFY(expected.hasValue());
+    QCOMPARE(resultPaths(expected), QStringList { rootDir + "/folder.pdf" });
+}
+
+void tst_FileNameSearchEngine::search_entryKindFilter_restrictsFilesAndDirectories()
+{
+    QTemporaryDir tempDir;
+    QVERIFY(tempDir.isValid());
+
+    const QString rootDir = tempDir.path() + "/docs";
+    const QString indexDir = tempDir.path() + "/filename-index";
+    QVERIFY(QDir().mkpath(rootDir));
+
+    createFileNameIndex(indexDir, {
+                                      { rootDir + "/shared-file.txt", "shared-file.txt", "doc", "txt" },
+                                      { rootDir + "/shared-folder", "shared-folder", "dir", "" },
+                              });
+
+    stub_ext::StubExt stub;
+    stub.set_lamda(DFMSEARCH::Global::fileNameIndexDirectory, [&indexDir]() {
+        return indexDir;
+    });
+
+    std::unique_ptr<SearchEngine> engine(SearchEngine::create(SearchType::FileName));
+
+    SearchOptions fileOptions = createBaseOptions(rootDir);
+    FileNameOptionsAPI fileApi(fileOptions);
+    fileApi.setEntryKind(SearchEntryKind::FilesOnly);
+    engine->setSearchOptions(fileOptions);
+
+    SearchResultExpected fileExpected = engine->searchSync(SearchQuery::createSimpleQuery("shared"));
+    QVERIFY(fileExpected.hasValue());
+    QCOMPARE(resultPaths(fileExpected), QStringList { rootDir + "/shared-file.txt" });
+
+    SearchOptions dirOptions = createBaseOptions(rootDir);
+    FileNameOptionsAPI dirApi(dirOptions);
+    dirApi.setEntryKind(SearchEntryKind::DirectoriesOnly);
+    engine->setSearchOptions(dirOptions);
+
+    SearchResultExpected dirExpected = engine->searchSync(SearchQuery::createSimpleQuery("shared"));
+    QVERIFY(dirExpected.hasValue());
+    QCOMPARE(resultPaths(dirExpected), QStringList { rootDir + "/shared-folder" });
 }
 
 void tst_FileNameSearchEngine::search_sizeFilterOnly_returnsMatchingFiles()
@@ -1056,6 +1135,8 @@ void tst_FileNameSearchEngine::realtime_extensionFilters_areApplied()
     QVERIFY(createFileWithSize(rootDir + "/report.txt", 10));
     QVERIFY(createFileWithSize(rootDir + "/slides.pptx", 10));
     QVERIFY(createFileWithSize(rootDir + "/holiday.jpg", 10));
+    // 目录后缀同样为 txt，不应被仅扩展名的过滤命中
+    QVERIFY(QDir().mkpath(rootDir + "/folder.txt"));
 
     std::unique_ptr<SearchEngine> engine(SearchEngine::create(SearchType::FileName));
 
@@ -1066,7 +1147,64 @@ void tst_FileNameSearchEngine::realtime_extensionFilters_areApplied()
 
     const SearchResultExpected extExpected = engine->searchSync(SearchQuery::createSimpleQuery(QString()));
     QVERIFY(extExpected.hasValue());
-    QCOMPARE(extExpected.value().size(), 2);
+    const QStringList extPaths = resultPaths(extExpected);
+    QCOMPARE(extPaths.size(), 2);
+    QVERIFY(!extPaths.contains(rootDir + "/folder.txt"));
+}
+
+void tst_FileNameSearchEngine::realtime_extensionFilter_withDirType_returnsMatchingDirectory()
+{
+    QTemporaryDir tempDir;
+    QVERIFY(tempDir.isValid());
+
+    const QString rootDir = tempDir.path() + "/docs";
+    const QString folder = rootDir + "/folder.pdf";
+    QVERIFY(QDir().mkpath(folder));
+    QVERIFY(createFileWithSize(rootDir + "/real.pdf", 10));
+
+    SearchOptions options = createRealtimeOptions(rootDir);
+    FileNameOptionsAPI api(options);
+    api.setFileExtensions({ "pdf" });
+    api.setFileTypes({ "dir" });   // 显式请求目录
+
+    std::unique_ptr<SearchEngine> engine(SearchEngine::create(SearchType::FileName));
+    engine->setSearchOptions(options);
+
+    const SearchResultExpected expected = engine->searchSync(SearchQuery::createSimpleQuery(QString()));
+    QVERIFY(expected.hasValue());
+    QCOMPARE(resultPaths(expected), QStringList { folder });
+}
+
+void tst_FileNameSearchEngine::realtime_entryKindFilter_restrictsFilesAndDirectories()
+{
+    QTemporaryDir tempDir;
+    QVERIFY(tempDir.isValid());
+
+    const QString rootDir = tempDir.path() + "/docs";
+    const QString file = rootDir + "/shared-file.txt";
+    const QString folder = rootDir + "/shared-folder";
+    QVERIFY(QDir().mkpath(folder));
+    QVERIFY(createFileWithSize(file, 10));
+
+    std::unique_ptr<SearchEngine> engine(SearchEngine::create(SearchType::FileName));
+
+    SearchOptions fileOptions = createRealtimeOptions(rootDir);
+    FileNameOptionsAPI fileApi(fileOptions);
+    fileApi.setEntryKind(SearchEntryKind::FilesOnly);
+    engine->setSearchOptions(fileOptions);
+
+    SearchResultExpected fileExpected = engine->searchSync(SearchQuery::createSimpleQuery("shared"));
+    QVERIFY(fileExpected.hasValue());
+    QCOMPARE(resultPaths(fileExpected), QStringList { file });
+
+    SearchOptions dirOptions = createRealtimeOptions(rootDir);
+    FileNameOptionsAPI dirApi(dirOptions);
+    dirApi.setEntryKind(SearchEntryKind::DirectoriesOnly);
+    engine->setSearchOptions(dirOptions);
+
+    SearchResultExpected dirExpected = engine->searchSync(SearchQuery::createSimpleQuery("shared"));
+    QVERIFY(dirExpected.hasValue());
+    QCOMPARE(resultPaths(dirExpected), QStringList { folder });
 }
 
 void tst_FileNameSearchEngine::realtime_hiddenAndExcludedPath_filtersWork()
@@ -1839,11 +1977,14 @@ void tst_FileNameSearchEngine::parity_indexedAndRealtime_returnSameResults()
     QVERIFY(createFileWithSize(rootDir + "/report.txt", 512));
     QVERIFY(createFileWithSize(rootDir + "/notes.md", 8));
     QVERIFY(createFileWithSize(rootDir + "/budget.txt", 64));
+    // 目录名带 txt 后缀，扩展名过滤下两种实现都应排除
+    QVERIFY(QDir().mkpath(rootDir + "/folder.txt"));
 
     createFileNameIndex(indexDir, {
                                       { rootDir + "/report.txt", "report.txt", "doc", "txt" },
                                       { rootDir + "/notes.md", "notes.md", "doc", "md" },
                                       { rootDir + "/budget.txt", "budget.txt", "doc", "txt" },
+                                      { rootDir + "/folder.txt", "folder.txt", "dir", "txt" },
                               });
 
     stub_ext::StubExt stub;

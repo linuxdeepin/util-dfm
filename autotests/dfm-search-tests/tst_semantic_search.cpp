@@ -12,6 +12,7 @@
 #include <QFile>
 
 #include <dfm-search/semanticsearcher.h>
+#include <dfm-search/filenamesearchapi.h>
 
 #include "semantic/semanticruleengine.h"
 #include "semantic/intentparser.h"
@@ -1793,6 +1794,9 @@ private Q_SLOTS:
     void hiddenOnlyNoKeyword();
     void noKeywordWithFileExtensions();
     void timeFieldMapping();
+    void filesOnlyEntryKind();
+    void directoriesOnlyEntryKind();
+    void recentEntryKind();
 
 private:
     ParsedIntent makeIntent(const QStringList &keywords, SearchTarget target) const;
@@ -1924,6 +1928,59 @@ void tst_SemanticQueryBuilderTarget::timeFieldMapping()
     SemanticSearchPlan bothPlan = builder.build(bothIntent);
     QCOMPARE(bothPlan.timeField, TimeField::Both);
     QCOMPARE(bothPlan.fileNameOptions.timeRangeFilter().timeField(), TimeField::Both);
+}
+
+void tst_SemanticQueryBuilderTarget::filesOnlyEntryKind()
+{
+    SemanticQueryBuilder builder;
+
+    ParsedIntent intent = makeIntent({ "测试" }, SearchTarget::All);
+    intent.setEntryKind(SearchEntryKind::FilesOnly);
+    SemanticSearchPlan plan = builder.build(intent);
+
+    FileNameOptionsAPI api(plan.fileNameOptions);
+    QCOMPARE(api.entryKind(), SearchEntryKind::FilesOnly);
+    QVERIFY(!plan.fileNameQuery.keyword().isEmpty());
+}
+
+void tst_SemanticQueryBuilderTarget::directoriesOnlyEntryKind()
+{
+    SemanticQueryBuilder builder;
+
+    ParsedIntent intent = makeIntent({ "测试" }, SearchTarget::All);
+    intent.setEntryKind(SearchEntryKind::DirectoriesOnly);
+    SemanticSearchPlan plan = builder.build(intent);
+
+    FileNameOptionsAPI api(plan.fileNameOptions);
+    QCOMPARE(api.entryKind(), SearchEntryKind::DirectoriesOnly);
+    // 文件夹没有内容，不应启动内容/OCR 引擎
+    QVERIFY(!plan.contentQuery.has_value());
+    QVERIFY(!plan.ocrQuery.has_value());
+
+    // 无关键字时仍走 wildcard "*" 文件名兜底 + 仅目录过滤
+    ParsedIntent noKeyword;
+    noKeyword.setKeywords({});
+    noKeyword.setEntryKind(SearchEntryKind::DirectoriesOnly);
+    SemanticSearchPlan noKeywordPlan = builder.build(noKeyword);
+    FileNameOptionsAPI noKeywordApi(noKeywordPlan.fileNameOptions);
+    QCOMPARE(noKeywordApi.entryKind(), SearchEntryKind::DirectoriesOnly);
+    QCOMPARE(noKeywordPlan.fileNameQuery.keyword(), QStringLiteral("*"));
+    QCOMPARE(noKeywordPlan.fileNameQuery.type(), SearchQuery::Type::Wildcard);
+}
+
+void tst_SemanticQueryBuilderTarget::recentEntryKind()
+{
+    SemanticQueryBuilder builder;
+
+    ParsedIntent intent;
+    intent.setKeywords({ "测试" });
+    intent.setRecentOnly(true);
+    intent.setEntryKind(SearchEntryKind::FilesOnly);
+    SemanticSearchPlan plan = builder.build(intent);
+
+    QVERIFY(plan.recentOptions.has_value());
+    FileNameOptionsAPI api(*plan.recentOptions);
+    QCOMPARE(api.entryKind(), SearchEntryKind::FilesOnly);
 }
 
 // ===== Factory functions =====
