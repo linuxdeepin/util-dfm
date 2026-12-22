@@ -937,6 +937,16 @@ QStringList deepinAnythingFileTypes()
     return kTypes;
 }
 
+bool containsDirectoryFileType(const QStringList &fileTypes)
+{
+    for (const QString &type : fileTypes) {
+        if (type.trimmed().compare(QLatin1String("dir"), Qt::CaseInsensitive) == 0) {
+            return true;
+        }
+    }
+    return false;
+}
+
 QSet<QString> semanticDocExtensions()
 {
     static const QSet<QString> kExts = DFMSEARCH::Global::loadSemanticExtensionsFromDConfig("doc_file_suffix");

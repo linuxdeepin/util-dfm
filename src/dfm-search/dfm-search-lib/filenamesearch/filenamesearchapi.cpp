@@ -53,6 +53,23 @@ QStringList FileNameOptionsAPI::fileExtensions() const
     return m_options.customOption("fileExtensions").toStringList();
 }
 
+void FileNameOptionsAPI::setEntryKind(SearchEntryKind kind)
+{
+    m_options.setCustomOption("entryKind", static_cast<int>(kind));
+}
+
+SearchEntryKind FileNameOptionsAPI::entryKind() const
+{
+    bool ok = false;
+    const int value = m_options.customOption("entryKind").toInt(&ok);
+    if (!ok
+        || value < static_cast<int>(SearchEntryKind::Any)
+        || value > static_cast<int>(SearchEntryKind::DirectoriesOnly)) {
+        return SearchEntryKind::Any;
+    }
+    return static_cast<SearchEntryKind>(value);
+}
+
 //////////
 
 FileNameResultAPI::FileNameResultAPI(SearchResult &result)

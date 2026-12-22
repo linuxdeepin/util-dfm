@@ -51,6 +51,7 @@ public:
         SearchQuery::BooleanOperator booleanOp = SearchQuery::BooleanOperator::AND;
         bool combineWithFileType = false;   // 是否与文件类型组合
         bool combineWithFileExt = false;   // 是否与文件后缀组合
+        SearchEntryKind entryKind = SearchEntryKind::Any;   // 结果条目类型限制
     };
 
     explicit FileNameIndexedStrategy(const SearchOptions &options, QObject *parent = nullptr);
@@ -80,7 +81,8 @@ private:
                                bool pinyinEnabled,
                                bool pinyinAcronymEnabled,
                                const QStringList &fileTypes,
-                               const QStringList &fileExtensions);
+                               const QStringList &fileExtensions,
+                               SearchEntryKind entryKind);
 
     // 执行索引查询并处理结果
     void executeIndexQuery(const IndexQuery &query);

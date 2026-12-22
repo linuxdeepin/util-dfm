@@ -238,6 +238,14 @@ enum class SearchScope {
 };
 Q_ENUM_NS(SearchScope)
 
+// Enumeration for filtering result entries by filesystem kind
+enum class SearchEntryKind {
+    Any,   // Files and directories (default)
+    FilesOnly,   // Exclude directories
+    DirectoriesOnly   // Directories only
+};
+Q_ENUM_NS(SearchEntryKind)
+
 // Enumeration for time field type
 enum class TimeField {
     Unspecified,    // No specific time field (direct filter falls back to ModifyTime; semantic default uses BirthOrModify)

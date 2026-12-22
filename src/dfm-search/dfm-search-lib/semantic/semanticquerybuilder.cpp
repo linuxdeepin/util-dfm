@@ -25,8 +25,11 @@ SemanticSearchPlan SemanticQueryBuilder::build(const ParsedIntent &intent)
     plan.hiddenOnly = intent.hiddenOnly();
     plan.recentOnly = intent.recentOnly();
 
-    // When hiddenOnly is true, force filename-only search (no content/OCR)
-    const SearchTarget effectiveTarget = intent.hiddenOnly()
+    // When hiddenOnly is true, or the user asked for folders (文件夹/目录),
+    // force filename-only search (no content/OCR).
+    const SearchEntryKind entryKind = intent.entryKind();
+    const bool directoryTarget = entryKind == SearchEntryKind::DirectoriesOnly;
+    const SearchTarget effectiveTarget = (intent.hiddenOnly() || directoryTarget)
             ? SearchTarget::FileNameOnly
             : intent.searchTarget();
 
@@ -39,6 +42,7 @@ SemanticSearchPlan SemanticQueryBuilder::build(const ParsedIntent &intent)
         plan.recentOptions->setSearchMethod(SearchMethod::Realtime);
 
         FileNameOptionsAPI recentApi(*plan.recentOptions);
+        recentApi.setEntryKind(entryKind);
         if (!intent.fileExtensions().isEmpty()) {
             recentApi.setFileExtensions(intent.fileExtensions());
         }
@@ -84,6 +88,7 @@ SemanticSearchPlan SemanticQueryBuilder::build(const ParsedIntent &intent)
     if (enableFileName) {
         SearchOptions opts = baseOpts;
         FileNameOptionsAPI fnameApi(opts);
+        fnameApi.setEntryKind(entryKind);
 
         if (!intent.fileExtensions().isEmpty()) {
             fnameApi.setFileExtensions(intent.fileExtensions());

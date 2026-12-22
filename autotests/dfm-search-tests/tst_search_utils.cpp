@@ -36,6 +36,7 @@ private Q_SLOTS:
     void testFileNameBlacklistMatcher();
     void testNGramSearchQuery();
     void testDirectChildOfSearchPath();
+    void testContainsDirectoryFileType();
 
 private:
     void doTestPinyin(const QString &caseName, const QString &input, bool expected);
@@ -485,6 +486,15 @@ void tst_SearchUtils::testDirectChildOfSearchPath()
     QVERIFY(!SearchUtility::isDirectChildOfSearchPath("", { "/home/user" }));
     QVERIFY(!SearchUtility::isDirectChildOfSearchPath("/home/user/file.txt", {}));
     QVERIFY(!SearchUtility::isDirectChildOfSearchPath("relative/file.txt", { "/home/user" }));
+}
+
+void tst_SearchUtils::testContainsDirectoryFileType()
+{
+    QVERIFY(!SearchUtility::containsDirectoryFileType({}));
+    QVERIFY(!SearchUtility::containsDirectoryFileType({ "doc", "pic", "other" }));
+    QVERIFY(SearchUtility::containsDirectoryFileType({ "dir" }));
+    QVERIFY(SearchUtility::containsDirectoryFileType({ " DIR " }));
+    QVERIFY(SearchUtility::containsDirectoryFileType({ "doc", "Dir" }));
 }
 
 QObject *create_tst_SearchUtils()

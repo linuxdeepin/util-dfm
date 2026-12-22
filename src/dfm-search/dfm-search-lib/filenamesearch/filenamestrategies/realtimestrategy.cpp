@@ -126,12 +126,16 @@ void FileNameRealTimeStrategy::search(const SearchQuery &query)
     FileNameOptionsAPI optionsApi(const_cast<SearchOptions &>(m_options));
     const QStringList fileExts = optionsApi.fileExtensions();
     const QStringList fileTypes = optionsApi.fileTypes();
+    const SearchEntryKind entryKind = optionsApi.entryKind();
     const bool detailedResults = m_options.detailedResultsEnabled();
     const bool resultFoundEnabled = m_options.resultFoundEnabled();
 
     // fileTypes 分类判定器（对齐 indexed 侧 kFileType 查询）
     const bool hasFileTypes = !fileTypes.isEmpty();
     FileTypeMatcher fileTypeMatcher(fileTypes);
+    const bool directoryRequestedByType = hasFileTypes && fileTypeMatcher.matchDirs;
+    const bool directoriesAllowedForExtension = entryKind == SearchEntryKind::DirectoriesOnly
+            || (entryKind == SearchEntryKind::Any && directoryRequestedByType);
 
     // fileExtensions 大小写归一化，对齐 indexed 侧 toLower() 语义
     QStringList normalizedExts;
@@ -237,10 +241,19 @@ void FileNameRealTimeStrategy::search(const SearchQuery &query)
                 matches = matchBoolean(fileName, query, caseSensitive, false);
             }
 
-            // 如果文件 suffix 过滤器不为空，检查文件 suffix 是否匹配
+            // 结果条目类型限制：仅文件 / 仅目录
+            if (matches && entryKind == SearchEntryKind::FilesOnly && info.isDir()) {
+                matches = false;
+            } else if (matches && entryKind == SearchEntryKind::DirectoriesOnly && !info.isDir()) {
+                matches = false;
+            }
+
+            // 如果文件 suffix 过滤器不为空，检查文件 suffix 是否匹配。
+            // 扩展名过滤默认只匹配文件，除非显式请求了目录（fileTypes=dir 或仅目录）。
             if (matches && !normalizedExts.isEmpty()) {
-                const QString &suffix = info.suffix().toLower();
-                if (!normalizedExts.contains(suffix)) {
+                if (info.isDir() && !directoriesAllowedForExtension) {
+                    matches = false;
+                } else if (!normalizedExts.contains(info.suffix().toLower())) {
                     matches = false;
                 }
             }
