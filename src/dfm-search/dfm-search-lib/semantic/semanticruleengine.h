@@ -103,6 +103,11 @@ public:
     QStringList ruleIds(const QString &group) const;
 
     /**
+     * @brief Get enabled rule IDs in a group.
+     */
+    QStringList enabledRuleIds(const QString &group) const;
+
+    /**
      * @brief Check if a rule group exists and has enabled rules.
      */
     bool hasGroup(const QString &group) const;
