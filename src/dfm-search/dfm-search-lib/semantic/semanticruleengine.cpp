@@ -214,6 +214,20 @@ QStringList SemanticRuleEngine::groupNames() const
     return m_groups.keys();
 }
 
+QStringList SemanticRuleEngine::enabledRuleIds(const QString &group) const
+{
+    const auto it = m_groups.constFind(group);
+    if (it == m_groups.constEnd())
+        return {};
+
+    QStringList ids;
+    for (const Rule &rule : it->rules) {
+        if (rule.enabled && rule.regex.isValid())
+            ids.append(rule.id);
+    }
+    return ids;
+}
+
 bool SemanticRuleEngine::parseRuleGroupStatic(const QJsonObject &groupObj, RuleGroup &outGroup)
 {
     if (!groupObj.contains("name") || !groupObj.contains("rules")) {
