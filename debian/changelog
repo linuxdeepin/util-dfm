@@ -1,3 +1,17 @@
+util-dfm (1.4.7) unstable; urgency=medium
+
+  * feat: align realtime search filters with indexed semantics
+  * feat: support multiple time range filters in search options
+  * fix: correct hidden path detection for short dotfiles
+  * fix: respect path boundary when excluding realtime search paths
+  * fix: output both time field and clarify time range filter APIs
+  * feat: support access time range filtering and three-field time union
+  * feat: support current-folder-only search scope
+  * fix: exclude directories from extension and entry-kind search filters
+  * feat: expose semantic file type rule metadata public API
+
+ -- Zhang Sheng <zhangsheng@uniontech.com>  Thu, 24 Dec 2026 14:50:21 +0800
+
 util-dfm (1.4.6) unstable; urgency=medium
 
   * feat: add comprehensive integration test scripts for dfm-search
